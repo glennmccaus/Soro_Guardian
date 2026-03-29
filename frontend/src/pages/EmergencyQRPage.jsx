@@ -121,10 +121,12 @@ export default function EmergencyQRPage() {
         <div style={{ border: '4px solid #dc2626', borderRadius: 12, overflow: 'hidden', marginBottom: 16 }}>
           <div style={{ background: 'linear-gradient(135deg, #dc2626, #991b1b)', padding: '16px 20px', display: 'flex', gap: 16, alignItems: 'flex-start' }}>
             {patient?.photo_url && (
-              <img src={patient.photo_url} alt={patient.full_name} style={{ width: 90, height: 90, borderRadius: 8, objectFit: 'cover', border: '3px solid white', flexShrink: 0 }} />
+              <img src={patient.photo_url} alt={patient.full_name || 'Patient'} style={{ width: 90, height: 90, borderRadius: 8, objectFit: 'cover', border: '3px solid white', flexShrink: 0 }} />
             )}
             <div style={{ flex: 1 }}>
-              <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 900, margin: '0 0 6px', lineHeight: 1 }}>{patient?.full_name || 'Patient'}</h1>
+              <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 900, margin: '0 0 6px', lineHeight: 1 }}>
+                {patient?.full_name || 'Profile not yet populated'}
+              </h1>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
                 {patient?.date_of_birth && <div style={{ background: 'rgba(0,0,0,0.25)', padding: '6px 10px', borderRadius: 6 }}><p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.7rem', margin: 0 }}>DATE OF BIRTH</p><p style={{ color: 'white', fontWeight: 700, fontSize: '1rem', margin: 0 }}>{patient.date_of_birth}</p></div>}
                 {patient?.blood_type && <div style={{ background: 'rgba(0,0,0,0.25)', padding: '6px 10px', borderRadius: 6 }}><p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.7rem', margin: 0 }}>BLOOD TYPE</p><p style={{ color: 'white', fontWeight: 900, fontSize: '1.2rem', margin: 0 }}>{patient.blood_type}</p></div>}

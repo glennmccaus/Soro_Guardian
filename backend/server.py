@@ -904,9 +904,9 @@ async def generate_emergency_qr():
         "created_at": now.isoformat(),
         "expires_at": expires_at.isoformat(),
 
-        # Patient identity
+        # Patient identity — only populated from profile, no fallback names
         "patient": {
-            "full_name": profile.get("full_name") if profile else "Glenn",
+            "full_name": profile.get("full_name") if profile else None,
             "date_of_birth": profile.get("date_of_birth") if profile else None,
             "blood_type": profile.get("blood_type") if profile else None,
             "photo_url": profile.get("photo_url") if profile else None,
@@ -1102,20 +1102,35 @@ async def update_emergency_location(loc: LocationUpdate):
             {"_id": 0}
         )
         if not prev_arrived:
-            # First arrival detection — broadcast to family
+            # First arrival detection — get patient name from profile for this message only
+            profile_doc = await db["MedicalProfile"].find_one({}, {"_id": 0})
+            patient_name = profile_doc.get("full_name") if profile_doc else None
+            # Name only appears here — GPS + hospital name confirmed — this is the right moment
+            arrival_msg = (
+                f"{patient_name} has made it to {hospital_name} now with professionally trained medical staff. "
+                f"Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
+                if patient_name and hospital_name
+                else f"Your loved one has made it to {hospital_name or 'the hospital'} now with professionally trained medical staff. "
+                     f"Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
+            )
             note = {
                 "id": str(uuid.uuid4()),
                 "agent_name": "soro",
                 "priority": "green",
                 "category": "observation",
                 "title": f"HOSPITAL ARRIVAL — {hospital_name or 'Hospital'}",
-                "explanation": f"Patient has arrived at {hospital_name or 'hospital'}.\n\nFamily notification sent: 'Glenn has made it to {hospital_name or 'the hospital'} now with professionally trained medical staff.'\n\nLocation: {loc.lat:.4f}, {loc.lng:.4f}",
+                "explanation": f"Patient has arrived at {hospital_name or 'hospital'}.\n\nFamily notification: '{arrival_msg}'\n\nLocation confirmed by GPS: {loc.lat:.4f}, {loc.lng:.4f}",
                 "benefit": "Family can now stand down from emergency alert and wait for staff diagnosis.",
                 "status": "new",
                 "created_date": now_iso,
                 "updated_date": now_iso,
             }
             await db["agent_notes"].insert_one(note)
+            # Store the arrival message for family view to pick up
+            await db["emergency_location"].update_one(
+                {"id": location_doc["id"]},
+                {"$set": {"arrival_message": arrival_msg}}
+            )
             logger.info(f"HOSPITAL ARRIVAL detected: {hospital_name} dist={nearest_dist:.0f}m")
 
     return {
@@ -1136,12 +1151,23 @@ async def get_current_location():
 
 @api_router.post("/emergency/hospital-arrival")
 async def manual_hospital_arrival(request: Request):
-    """Manually confirm hospital arrival — can be triggered by paramedic, telehealth, or the app."""
+    """Manually confirm hospital arrival — triggered by paramedic, telehealth, or the app."""
     data = await request.json()
-    hospital_name = data.get("hospital_name", "the hospital")
+    hospital_name = data.get("hospital_name")   # only set if GPS/location confirmed
     lat = data.get("lat")
     lng = data.get("lng")
     now = datetime.now(timezone.utc).isoformat()
+
+    # Name only appears here — hospital_name confirmed by GPS or paramedic location
+    profile_doc = await db["MedicalProfile"].find_one({}, {"_id": 0})
+    patient_name = profile_doc.get("full_name") if profile_doc else None
+
+    if patient_name and hospital_name:
+        arrival_message = f"{patient_name} has made it to {hospital_name} now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
+    elif hospital_name:
+        arrival_message = f"Your loved one has made it to {hospital_name} now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
+    else:
+        arrival_message = "Your loved one has made it to the hospital now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
 
     doc = {
         "id": str(uuid.uuid4()),
@@ -1152,6 +1178,7 @@ async def manual_hospital_arrival(request: Request):
         "hospital_name": hospital_name,
         "arrived_at": now,
         "manual_confirmation": True,
+        "arrival_message": arrival_message,
     }
     await db["emergency_location"].insert_one({**doc})
 
@@ -1160,8 +1187,8 @@ async def manual_hospital_arrival(request: Request):
         "agent_name": "soro",
         "priority": "green",
         "category": "observation",
-        "title": f"Hospital arrival confirmed — {hospital_name}",
-        "explanation": f"Arrival at {hospital_name} manually confirmed.\nFamily notification active.",
+        "title": f"Hospital arrival confirmed — {hospital_name or 'Hospital'}",
+        "explanation": f"Arrival manually confirmed. Family notification dispatched.",
         "benefit": "Family standing down from emergency alert.",
         "status": "new",
         "created_date": now,
@@ -1274,8 +1301,18 @@ async def family_view(token: str):
         distance_m = location_state.get("distance_to_hospital_m") if location_state else None
 
         if hospital_arrived:
-            hospital_name = location_state.get("hospital_name", "the hospital") if location_state else "the hospital"
+            hospital_name = location_state.get("hospital_name") if location_state else None
             arrival_time = location_state.get("arrived_at") if location_state else None
+            # Use the pre-built arrival message (with name) — generated at GPS-confirmed arrival
+            stored_msg = location_state.get("arrival_message") if location_state else None
+            # If no stored message yet (manual arrival), build it now from profile
+            if not stored_msg:
+                profile_doc = await db["MedicalProfile"].find_one({}, {"_id": 0})
+                patient_name = profile_doc.get("full_name") if profile_doc else None
+                if patient_name and hospital_name:
+                    stored_msg = f"{patient_name} has made it to {hospital_name} now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
+                else:
+                    stored_msg = f"Your loved one has made it to {hospital_name or 'the hospital'} now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian"
             return {
                 "label": link.get("label"),
                 "status": {"level": "hospital", "message": "Arrived at hospital", "color": "blue"},
@@ -1286,14 +1323,14 @@ async def family_view(token: str):
                 "hospital_arrived": True,
                 "hospital_name": hospital_name,
                 "arrival_time": arrival_time,
-                "emergency_message": f"Glenn has made it to {hospital_name} now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian",
+                "emergency_message": stored_msg,
                 "location": {"lat": lat, "lng": lng} if lat and lng else None,
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             }
 
         return {
             "label": link.get("label"),
-            "status": {"level": "red", "message": "Something is happening — being cared for", "color": "red"},
+            "status": {"level": "red", "message": "Your loved one is being cared for", "color": "red"},
             "heart_rate": None, "vitals": None, "vitals_history": [],
             "baseline": None, "medications": [], "contacts": [],
             "share_heartbeat": False,

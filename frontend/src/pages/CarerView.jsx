@@ -168,8 +168,7 @@ export default function CarerView() {
           <div style={{ fontSize: '3.5rem', marginBottom: 12 }}>🏥</div>
           <p style={{ color: 'rgb(147,197,253)', fontWeight: 900, fontSize: '1.3rem', marginBottom: 12, lineHeight: 1.3 }}>
             {data.hospital_name ? `At ${data.hospital_name}` : 'At Hospital'}
-          </p>
-          <p style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 1.8, fontSize: '1.05rem', margin: '0 0 16px', whiteSpace: 'pre-line' }}>
+          </p>          <p style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 1.8, fontSize: '1.05rem', margin: '0 0 16px', whiteSpace: 'pre-line' }}>
             {data.emergency_message}
           </p>
           {data.arrival_time && (
