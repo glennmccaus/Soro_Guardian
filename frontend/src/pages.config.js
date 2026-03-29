@@ -49,6 +49,7 @@
  */
 import AIHealthAssistant from './pages/AIHealthAssistant';
 import ActionCenter from './pages/ActionCenter';
+import AgentNoteboard from './pages/AgentNoteboard';
 import Appointments from './pages/Appointments';
 import AuditLog from './pages/AuditLog';
 import BackupCenter from './pages/BackupCenter';
@@ -121,6 +122,7 @@ import __Layout from './Layout.jsx';
 export const PAGES = {
     "AIHealthAssistant": AIHealthAssistant,
     "ActionCenter": ActionCenter,
+    "AgentNoteboard": AgentNoteboard,
     "Appointments": Appointments,
     "AuditLog": AuditLog,
     "BackupCenter": BackupCenter,

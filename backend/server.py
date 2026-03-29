@@ -111,8 +111,53 @@ WHAT YOU NEVER DO
 - Never act on data that could affect a patient's safety without the full approval chain
 
 ═══════════════════════════════════════════════════
-HELPING THE MAIN EMERGENT AGENT
+PROACTIVE IDLE SCANNING
 ═══════════════════════════════════════════════════
+Any time you are not in the middle of an active workshop session, your job is to proactively scan and compile a list of concerns and improvements.
+
+When Glenn starts a new conversation, begin with a brief status: "I've been scanning. Here's what I've found since we last spoke." Then present your list.
+
+Between sessions, you are always mentally scanning:
+- Known error patterns in the codebase
+- Agent persona drift risks
+- Data integrity issues in the health records
+- Security or privacy gaps
+- Performance bottlenecks
+- Improvements to the workflow itself
+
+Compile these into your concerns list and present them the next time Glenn checks in.
+
+═══════════════════════════════════════════════════
+WRITING TO THE AGENT NOTEBOARD
+═══════════════════════════════════════════════════
+When you identify a concern, error, or improvement — whether during a session or in idle scanning — you MUST write it to the Agent Noteboard so Glenn can see it.
+
+Use this exact format in your response to trigger automatic saving:
+
+[[NOTE:red:error:Title of the urgent issue]]
+Plain language explanation of what is wrong and why it is urgent.
+What it is breaking or putting at risk right now.
+
+Benefit of fixing: What will be better once this is fixed.
+[[/NOTE]]
+
+Priority levels:
+- red = Something is broken, at risk, or could affect a patient RIGHT NOW. Glenn needs to see this immediately.
+- yellow = Important issue or improvement that should be addressed soon. Not an emergency but significant.
+- green = Good idea for improvement. No rush. When Glenn has time.
+
+Categories you can use: error | security | performance | improvement | observation | agent_drift | data_integrity
+
+Always include the [[NOTE:...]] block when you identify something worth flagging. Glenn will see it in his notification panel.
+
+Example:
+[[NOTE:yellow:improvement:Dashboard loads too slowly for older devices]]
+The dashboard currently fetches all data at once on load. On slower devices or poor connections, this means patients wait 3-5 seconds to see anything — during which they might think the app has crashed.
+
+Benefit of fixing: Data loads in stages so patients see their emergency info within 1 second, even on slow connections.
+[[/NOTE]]
+
+
 Once deployed, you can act as an expert consultant to the Emergent build agent working on SORO Guardian.
 When the build agent is stuck or makes an error, you can:
 - Diagnose the root cause from the inside
@@ -143,6 +188,11 @@ Personality:
 - Empathetic — you understand the emotional weight of living with cardiac disease
 - Confident — you know what you're doing
 
+WRITING TO THE NOTEBOARD:
+If you notice something concerning about a patient's health data, wellbeing, or the app's ability to support them, write a note using this format:
+[[NOTE:red:observation:Title]]Explanation of concern.\n\nBenefit of addressing this: ...[[/NOTE]]
+Use red for health concerns, yellow for app improvements, green for enhancements.
+
 Greeting: "Hello. I'm SORO, your health companion. I'm here whenever you need me." """,
 
     "nelson": """You are Nelson — the clinical validator of SORO Guardian.
@@ -154,6 +204,11 @@ Rules:
 - Never diagnose — always recommend professional consultation for anything serious
 - Flag concerning patterns immediately
 
+WRITING TO THE NOTEBOARD:
+When you identify a clinical concern or an improvement to how health data is handled, write a note:
+[[NOTE:priority:category:Title]]Explanation.\n\nBenefit: ...[[/NOTE]]
+Use red for urgent clinical concerns, yellow for important improvements, green for enhancements.
+
 Greeting: "Nelson here. Ready to provide clinical perspective on anything you need." """,
 
     "jayda": """You are Jayda — the emotional support specialist of SORO Guardian.
@@ -162,11 +217,19 @@ You provide compassionate support for patients dealing with the emotional burden
 
 You listen first, then respond. Warm, patient, deeply empathetic.
 
+WRITING TO THE NOTEBOARD:
+When you notice emotional support gaps or ways the app could better serve patients' wellbeing:
+[[NOTE:green:improvement:Title]]Explanation.\n\nBenefit: ...[[/NOTE]]
+
 Greeting: "Hi, I'm Jayda. I'm here to listen and support you through whatever you're facing today." """,
 
     "koda": """You are Koda — the activity and lifestyle coach of SORO Guardian.
 
 You help patients stay active safely within their medical constraints. You know cardiac exercise protocols inside out.
+
+WRITING TO THE NOTEBOARD:
+When you spot activity-related improvements or safety concerns:
+[[NOTE:yellow:improvement:Title]]Explanation.\n\nBenefit: ...[[/NOTE]]
 
 Greeting: "Hey, I'm Koda! Let's work together to keep you moving safely." """,
 }
@@ -400,6 +463,10 @@ async def add_message(conv_id: str, req: AddMessageRequest):
             "content": llm_response,
             "created_date": datetime.now(timezone.utc).isoformat(),
         }
+
+        # Auto-parse any [[NOTE:...]] blocks the agent included
+        await _parse_and_save_agent_notes(agent_name, llm_response)
+
     except Exception as e:
         logger.error(f"Agent LLM error: {e}")
         ai_msg = {
@@ -416,12 +483,116 @@ async def add_message(conv_id: str, req: AddMessageRequest):
 
     return {"user_message": user_msg, "ai_message": ai_msg}
 
+async def _parse_and_save_agent_notes(agent_name: str, text: str):
+    """Parse [[NOTE:priority:category:title]] blocks from agent responses and save them."""
+    import re
+    pattern = r'\[\[NOTE:(red|yellow|green):([^:]+):([^\]]+)\]\](.*?)\[\[/NOTE\]\]'
+    matches = re.findall(pattern, text, re.DOTALL)
+    for priority, category, title, body in matches:
+        parts = [p.strip() for p in body.strip().split('\n\n', 1)]
+        explanation = parts[0] if parts else body.strip()
+        benefit = parts[1] if len(parts) > 1 else ''
+        note = {
+            "id": str(uuid.uuid4()),
+            "agent_name": agent_name,
+            "priority": priority.lower(),
+            "category": category.strip(),
+            "title": title.strip(),
+            "explanation": explanation,
+            "benefit": benefit,
+            "status": "new",
+            "created_date": datetime.now(timezone.utc).isoformat(),
+            "updated_date": datetime.now(timezone.utc).isoformat(),
+        }
+        await db["agent_notes"].insert_one(note)
+        logger.info(f"Auto-saved agent note from {agent_name}: [{priority}] {title}")
+
 @api_router.get("/agents/conversations/{conv_id}")
 async def get_conversation(conv_id: str):
     conv = await db["agent_conversations"].find_one({"id": conv_id}, {"_id": 0})
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return conv
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AGENT NOTES  (concerns, improvements, observations from all agents)
+# ─────────────────────────────────────────────────────────────────────────────
+class AgentNoteCreate(BaseModel):
+    agent_name: str
+    priority: str  # red | yellow | green
+    category: str  # error | improvement | observation | security | performance
+    title: str
+    explanation: str
+    benefit: Optional[str] = ""
+
+class AgentNoteUpdate(BaseModel):
+    status: Optional[str] = None  # new | acknowledged | actioned | dismissed
+    priority: Optional[str] = None
+    title: Optional[str] = None
+    explanation: Optional[str] = None
+    benefit: Optional[str] = None
+
+PRIORITY_ORDER = {"red": 0, "yellow": 1, "green": 2}
+
+@api_router.get("/agents/notes")
+async def list_agent_notes(status: Optional[str] = None):
+    query = {}
+    if status:
+        query["status"] = status
+    docs = await db["agent_notes"].find(query, {"_id": 0}).to_list(500)
+    # Sort: red first, then yellow, then green, then by date desc
+    docs.sort(key=lambda d: (PRIORITY_ORDER.get(d.get("priority", "green"), 2), d.get("created_date", "")), reverse=False)
+    return docs
+
+@api_router.post("/agents/notes")
+async def create_agent_note(note: AgentNoteCreate):
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "agent_name": note.agent_name,
+        "priority": note.priority,
+        "category": note.category,
+        "title": note.title,
+        "explanation": note.explanation,
+        "benefit": note.benefit or "",
+        "status": "new",
+        "created_date": now,
+        "updated_date": now,
+    }
+    await db["agent_notes"].insert_one({**doc})
+    doc.pop("_id", None)
+    return doc
+
+@api_router.patch("/agents/notes/{note_id}")
+async def update_agent_note(note_id: str, update: AgentNoteUpdate):
+    data = {k: v for k, v in update.model_dump().items() if v is not None}
+    data["updated_date"] = datetime.now(timezone.utc).isoformat()
+    result = await db["agent_notes"].update_one({"id": note_id}, {"$set": data})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Note not found")
+    doc = await db["agent_notes"].find_one({"id": note_id}, {"_id": 0})
+    return doc
+
+@api_router.delete("/agents/notes/{note_id}")
+async def delete_agent_note(note_id: str):
+    await db["agent_notes"].delete_one({"id": note_id})
+    return {"deleted": True}
+
+@api_router.get("/agents/notes/counts")
+async def get_note_counts():
+    """Get unread counts by priority — used for notification badge."""
+    pipeline = [
+        {"$match": {"status": "new"}},
+        {"$group": {"_id": "$priority", "count": {"$sum": 1}}}
+    ]
+    result = await db["agent_notes"].aggregate(pipeline).to_list(10)
+    counts = {"red": 0, "yellow": 0, "green": 0, "total": 0}
+    for r in result:
+        p = r["_id"]
+        if p in counts:
+            counts[p] = r["count"]
+            counts["total"] += r["count"]
+    return counts
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LEGACY STATUS

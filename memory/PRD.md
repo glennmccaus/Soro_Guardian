@@ -21,7 +21,11 @@ SORO Guardian is a comprehensive health companion app for people living with ser
 - AI Agents: Poohbah, SORO, Nelson, Jayda, Koda
 - Agent conversations stored in MongoDB
 - Email/SMS integration stubs (logged only)
-- PoohbahWorkshop sessions — create, manage, stage workflow
+- PoohbahWorkshop sessions — create, manage, 7-stage workflow with timestamps
+- Poohbah updated with proactive idle scanning + plain-language reporting workflow
+- **Agent Noteboard** — all agents write concerns/improvements with red/yellow/green priority
+- Notification badge in sidebar shows unread note count (pulses red when urgent)
+- Auto-parsing of [[NOTE:priority:category:title]] blocks from agent responses
 - Dashboard loading correctly
 - All 50+ pages navigable
 

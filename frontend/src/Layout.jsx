@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { base44 } from "@/api/base44Client";
@@ -149,6 +149,7 @@ const navigationCategories = [
       { title: "⚡ Command Centre",    url: createPageUrl("CommandCentre"),    icon: Zap },
       { title: "🛡️ Guardian Engine",  url: createPageUrl("GuardianEngine"),   icon: ShieldAlert },
       { title: "🧪 Poohbah's Workshop",url: createPageUrl("PoohbahWorkshop"), icon: FlaskConical },
+      { title: "📋 Agent Noteboard",   url: createPageUrl("AgentNoteboard"),  icon: BellRing, noteboard: true },
       { title: "🚨 Emergency Ops",    url: createPageUrl("EmergencyOpsCenter"), icon: Siren },
       { title: "System Jobs",         url: createPageUrl("FactoryJobsPage"),  icon: Factory },
       { title: "Module System",       url: createPageUrl("ModuleSystem"),     icon: Boxes },
@@ -175,12 +176,27 @@ function LayoutContent({ children, currentPageName }) {
   const [isActivatingEmergency, setIsActivatingEmergency] = useState(false);
   const [userRole, setUserRole] = useState('patient');
   const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [sosStep, setSosStep] = useState(null); // 'confirm_initial' | 'confirm_call' | null
+  const [sosStep, setSosStep] = useState(null);
   const [emergencyCallNumber, setEmergencyCallNumber] = useState('000');
   const [openCategories, setOpenCategories] = useState(() => {
-    // Home, Health & Medical, Emergency open by default
     return { "🏠 Home": true, "🏥 Health & Medical": true, "🚨 Emergency & Safety": true };
   });
+  // Agent noteboard notification counts
+  const [noteCounts, setNoteCounts] = useState({ red: 0, yellow: 0, green: 0, total: 0 });
+
+  const fetchNoteCounts = useCallback(async () => {
+    try {
+      const API = process.env.REACT_APP_BACKEND_URL;
+      const res = await fetch(`${API}/api/agents/notes/counts`);
+      if (res.ok) setNoteCounts(await res.json());
+    } catch (e) { /* silent */ }
+  }, []);
+
+  useEffect(() => {
+    fetchNoteCounts();
+    const interval = setInterval(fetchNoteCounts, 30000); // refresh every 30s
+    return () => clearInterval(interval);
+  }, [fetchNoteCounts]);
 
   const toggleCategory = (label) => {
     setOpenCategories(prev => ({ ...prev, [label]: !prev[label] }));
@@ -765,7 +781,18 @@ function LayoutContent({ children, currentPageName }) {
                                 }`}
                               >
                                 <Icon className="nav-icon w-4 h-4 flex-shrink-0" />
-                                <span className="text-sm font-medium text-white">{item.title}</span>
+                                <span className="text-sm font-medium text-white flex-1">{item.title}</span>
+                                {item.noteboard && noteCounts.total > 0 && (
+                                  <span
+                                    className="text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center"
+                                    style={{
+                                      background: noteCounts.red > 0 ? 'rgb(220,38,38)' : noteCounts.yellow > 0 ? 'rgb(234,179,8)' : 'rgb(34,197,94)',
+                                      color: 'white',
+                                      boxShadow: noteCounts.red > 0 ? '0 0 8px rgba(220,38,38,0.8)' : 'none',
+                                      animation: noteCounts.red > 0 ? 'sos-pulse 2s infinite' : 'none',
+                                    }}
+                                  >{noteCounts.total}</span>
+                                )}
                               </Link>
                             );
                           })}
