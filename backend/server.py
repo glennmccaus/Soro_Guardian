@@ -908,13 +908,20 @@ async def generate_emergency_qr():
 
         # Patient identity — only populated from profile, no fallback names
         "patient": {
-            "full_name": profile.get("full_name") if profile else None,
-            "date_of_birth": profile.get("date_of_birth") if profile else None,
-            "blood_type": profile.get("blood_type") if profile else None,
-            "photo_url": profile.get("photo_url") if profile else None,
-            "address": profile.get("address") if profile else None,
-            "phone": profile.get("phone_number") if profile else None,
-            "medicare": profile.get("insurance_number") if profile else None,
+            "full_name":             profile.get("full_name") if profile else None,
+            "date_of_birth":         profile.get("date_of_birth") if profile else None,
+            "blood_type":            profile.get("blood_type") if profile else None,
+            "photo_url":             profile.get("photo_url") if profile else None,
+            "address":               profile.get("address") if profile else None,
+            "phone":                 profile.get("phone_number") if profile else None,
+            # Hospital admission fields
+            "medicare":              profile.get("insurance_number") if profile else None,
+            "pension_card":          profile.get("pension_card_number") if profile else None,
+            "private_health_insurer":profile.get("private_health_insurer") if profile else None,
+            "private_health_number": profile.get("private_health_number") if profile else None,
+            # MyGov consent — pre-signed in profile
+            "consent_date":          profile.get("mygov_consent_date") if profile else None,
+            "consent_signature":     profile.get("mygov_consent_signature") if profile else None,
         },
 
         # Current vitals vs baseline
@@ -1061,8 +1068,153 @@ async def get_emergency_pdf(token: str):
         headers={"Content-Disposition": f'inline; filename="{filename}"'},
     )
 
-@api_router.post("/emergency-qr/deactivate")
-async def deactivate_emergency_qr():
+@api_router.get("/emergency-pdf-admission/{token}")
+async def get_hospital_admission_pdf(token: str):
+    """
+    Hospital admission backup document — same token, same 2-hour expiry, same deletion.
+    Clean administrative document: name, DOB, cards, NOK, doctors, MyGov consent.
+    No clinical information — that's for paramedics.
+    """
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+    from reportlab.lib.styles import ParagraphStyle
+    import io
+
+    doc_r = await db["emergency_qr"].find_one({"token": token}, {"_id": 0})
+    if not doc_r:
+        raise HTTPException(status_code=404, detail="Admission document not found or deleted.")
+
+    expires_at = datetime.fromisoformat(doc_r["expires_at"].replace("Z", "+00:00"))
+    if datetime.now(timezone.utc) > expires_at:
+        await db["emergency_qr"].delete_one({"token": token})
+        raise HTTPException(status_code=410, detail="Document expired and permanently deleted.")
+
+    patient  = doc_r.get("patient") or {}
+    contacts = doc_r.get("emergency_contacts") or []
+    doctors  = doc_r.get("treating_doctors") or []
+    ts_id    = doc_r.get("timestamp_id", "")
+    created  = doc_r.get("created_at", "")
+    expires  = doc_r.get("expires_at", "")
+
+    buf = io.BytesIO()
+    C_BLUE = colors.HexColor('#1D4ED8')
+    C_GREEN= colors.HexColor('#166534')
+    C_WHITE= colors.white
+    C_BLACK= colors.HexColor('#111827')
+    C_GREY = colors.HexColor('#6B7280')
+    C_LGREY= colors.HexColor('#F1F5F9')
+    C_AMBER= colors.HexColor('#92400E')
+    C_AMBG = colors.HexColor('#FFFBEB')
+    C_AMBD = colors.HexColor('#D97706')
+
+    def P(text, bold=False, size=10, color=C_BLACK):
+        font = 'Helvetica-Bold' if bold else 'Helvetica'
+        return Paragraph(text, ParagraphStyle('p', fontName=font, fontSize=size, textColor=color, spaceAfter=1*mm))
+
+    def kv(label, value):
+        if not value: return None
+        return [P(label, bold=True, size=8, color=C_GREY), P(str(value), size=10)]
+
+    doc_pdf = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14*mm, rightMargin=14*mm, topMargin=12*mm, bottomMargin=12*mm)
+    story = []
+
+    # Banner
+    banner = Table([[P('HOSPITAL ADMISSION RECORD — SORO Guardian', bold=True, size=14, color=C_WHITE)]],
+                   colWidths=[182*mm])
+    banner.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),C_BLUE),('TOPPADDING',(0,0),(-1,-1),6),('BOTTOMPADDING',(0,0),(-1,-1),6),('LEFTPADDING',(0,0),(-1,-1),6)]))
+    story.append(banner)
+    story.append(P(f'  {ts_id}  ·  Generated: {created[:19] if created else ""}  ·  Expires: {expires[:19] if expires else ""}', size=7, color=C_GREY))
+    story.append(Spacer(1,3*mm))
+
+    def section(title, color, rows_data):
+        hdr = Table([[P(title.upper(), bold=True, size=9, color=C_WHITE)]], colWidths=[182*mm])
+        hdr.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),color),('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),4),('LEFTPADDING',(0,0),(-1,-1),5)]))
+        story.append(hdr)
+        data = [[P(r[0],bold=True,size=8,color=C_GREY), P(str(r[1]) if r[1] else '—', size=10)] for r in rows_data if r]
+        if data:
+            t = Table(data, colWidths=[55*mm, 127*mm])
+            t.setStyle(TableStyle([('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3),('LEFTPADDING',(0,0),(-1,-1),4),('LINEBELOW',(0,0),(-1,-1),0.3,C_LGREY),('VALIGN',(0,0),(-1,-1),'TOP')]))
+            story.append(t)
+        story.append(Spacer(1,3*mm))
+
+    # Patient details
+    section('Patient Details', C_BLUE, [
+        ('Full Name',   patient.get('full_name')),
+        ('Date of Birth', patient.get('date_of_birth')),
+        ('Address',     patient.get('address')),
+        ('Phone',       patient.get('phone')),
+        ('Blood Type',  patient.get('blood_type')),
+    ])
+
+    # Cards
+    section('Medicare & Insurance', colors.HexColor('#059669'), [
+        ('Medicare Number',     patient.get('medicare')),
+        ('Pension / Healthcare',patient.get('pension_card')),
+        ('Private Health',      patient.get('private_health_insurer')),
+        ('Private Health No.',  patient.get('private_health_number')),
+    ])
+
+    # NOK
+    nok_rows = []
+    for c in contacts:
+        if c.get('name'):
+            nok_rows.append((f"{c['name']} {'(PRIMARY)' if c.get('is_primary') else ''}", f"{c.get('relationship','')}  ·  {c.get('phone','')}"))
+    if nok_rows:
+        section('Next of Kin', colors.HexColor('#7C3AED'), nok_rows)
+
+    # Doctors
+    doc_rows = [(d.get('name',''), f"{d.get('specialty','')}  ·  {d.get('phone','')}") for d in doctors if d.get('name')]
+    if doc_rows:
+        section('Treating Doctors / GP', colors.HexColor('#0369A1'), doc_rows)
+
+    # MyGov consent
+    mygov_hdr = Table([[P('Full Medical History — MyGov Health Record', bold=True, size=9, color=C_WHITE)]], colWidths=[182*mm])
+    mygov_hdr.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),C_GREEN),('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),4),('LEFTPADDING',(0,0),(-1,-1),5)]))
+    story.append(mygov_hdr)
+    story.append(Spacer(1,2*mm))
+    steps_data = [
+        ['1.', 'Use patient\'s RIGHT FOREFINGER to unlock phone'],
+        ['2.', 'Open myGov app or visit my.gov.au'],
+        ['3.', 'Navigate to My Health Record'],
+        ['4.', 'Full medical history, medications, imaging and pathology available'],
+    ]
+    steps_t = Table(steps_data, colWidths=[8*mm, 174*mm])
+    steps_t.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),'Helvetica'),('FONTNAME',(0,0),(0,-1),'Helvetica-Bold'),('FONTSIZE',(0,0),(-1,-1),10),('TEXTCOLOR',(0,0),(-1,-1),C_BLACK),('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3),('LEFTPADDING',(0,0),(-1,-1),4)]))
+    story.append(steps_t)
+    story.append(Spacer(1,4*mm))
+
+    # Consent statement
+    consent_name = patient.get('full_name') or '________________________________'
+    consent_box = Table([[
+        Paragraph(
+            f'<b>Pre-Authorised Consent</b><br/><br/>'
+            f'I, <b>{consent_name}</b>, give permission to medical staff and paramedics to access '
+            f'my MyGov Health files in the event of unconsciousness or incapacity.<br/><br/>'
+            f'<b>Signed:</b> {consent_name}'
+            + (f'<br/><font size="8" color="#78350f">Consented: {patient["consent_date"]}</font>' if patient.get("consent_date") else ''),
+            ParagraphStyle('consent', fontName='Helvetica', fontSize=10, textColor=C_AMBER, leading=16)
+        )
+    ]], colWidths=[182*mm])
+    consent_box.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),C_AMBG),('BOX',(0,0),(-1,-1),2,C_AMBD),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10),('LEFTPADDING',(0,0),(-1,-1),12),('ROUNDEDCORNERS',[4])]))
+    story.append(consent_box)
+    story.append(Spacer(1,4*mm))
+
+    # Footer
+    story.append(HRFlowable(width='100%', thickness=0.5, color=C_LGREY))
+    story.append(P(f'Record ID: {ts_id}  ·  Expires: {expires[:19] if expires else ""}  ·  SORO Guardian Hospital Admission Record', size=7, color=C_GREY))
+    story.append(P('This document is protected under emergency medical access and will be permanently deleted at expiry.', size=7, color=C_GREY))
+
+    doc_pdf.build(story)
+    buf.seek(0)
+
+    safe_name = "".join(c for c in str(patient.get('full_name') or 'Patient') if c.isalnum() or c in "_ ").replace(" ","_")
+    ts = (ts_id or "record").replace("-","_")
+    return Response(content=buf.read(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="SORO_Admission_{safe_name}_{ts}.pdf"'})
+
+
     """Admin or telehealth deactivates the emergency — clears QR and restores family sharing."""
     now = datetime.now(timezone.utc).isoformat()
     await db["emergency_qr"].update_many({"active": True}, {"$set": {"active": False, "deactivated_at": now}})
