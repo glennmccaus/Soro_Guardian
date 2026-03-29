@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { Heart, AlertTriangle, Pill, QrCode, Activity, Users, Lock } from "lucide-react";
+import { Heart, AlertTriangle, Pill, Activity, Users, Lock } from "lucide-react";
 import { isAfter, addDays } from "date-fns";
 
 import EmergencyPanel from "../components/dashboard/EmergencyPanel";
@@ -257,10 +257,10 @@ IMMEDIATE ACTION REQUIRED
         {/* Quick Access Tools */}
         <div className="grid grid-cols-4 gap-3">
           {[
-            { label: 'Medications', icon: Pill, page: 'Medications', color: 'rgba(139,92,246,0.15)', border: 'rgba(139,92,246,0.4)' },
-            { label: 'Emergency QR', icon: QrCode, page: 'EmergencyQRView', color: 'rgba(220,38,38,0.12)', border: 'rgba(220,38,38,0.4)' },
-            { label: 'Secure Vault', icon: Lock, page: 'SecureVault', color: 'rgba(212,175,55,0.12)', border: 'rgba(212,175,55,0.4)' },
-            { label: 'Family', icon: Users, page: 'FamilyDataHub', color: 'rgba(34,197,94,0.1)', border: 'rgba(34,197,94,0.35)' },
+            { label: 'Medications',  icon: Pill,   page: 'Medications',      color: 'rgba(139,92,246,0.15)', border: 'rgba(139,92,246,0.4)' },
+            { label: 'Vitals',        icon: Activity, page: 'Vitals',          color: 'rgba(220,38,38,0.12)', border: 'rgba(220,38,38,0.4)' },
+            { label: 'Secure Vault',  icon: Lock,   page: 'SecureVault',       color: 'rgba(212,175,55,0.12)', border: 'rgba(212,175,55,0.4)' },
+            { label: 'Family',        icon: Users,  page: 'FamilyShareManager',color: 'rgba(34,197,94,0.1)',  border: 'rgba(34,197,94,0.35)' },
           ].map(({ label, icon: Icon, page, color, border }) => (
             <button
               key={page}
@@ -272,35 +272,6 @@ IMMEDIATE ACTION REQUIRED
               <span className="text-xs font-medium text-white">{label}</span>
             </button>
           ))}
-        </div>
-
-        {/* Test Emergency Beacon — for setup and testing only */}
-        <div className="rounded-2xl p-4" style={{ background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.2)' }}>
-          <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'rgba(220,38,38,0.6)' }}>
-            Emergency Beacon Test
-          </p>
-          <p className="text-xs mb-3" style={{ color: 'rgba(255,255,255,0.35)' }}>
-            Tests the screen takeover and heartbeat audio. In a real emergency this activates automatically.
-          </p>
-          <button
-            onClick={async () => {
-              // Generate a test QR and show beacon
-              try {
-                const res = await fetch(`${API}/api/emergency-qr/generate`, { method: 'POST' });
-                const qr = await res.json();
-                setBeaconToken(qr.token);
-                setBeaconUrl(`/emergency/${qr.token}`);
-                setBeaconActive(true);
-              } catch (e) {
-                // Show beacon without QR if backend unavailable
-                setBeaconActive(true);
-              }
-            }}
-            className="rounded-xl px-4 py-2 text-sm font-bold"
-            style={{ background: 'rgba(220,38,38,0.15)', border: '1px solid rgba(220,38,38,0.4)', color: 'rgb(252,165,165)' }}
-          >
-            Test Emergency Beacon
-          </button>
         </div>
       </div>
     </div>
