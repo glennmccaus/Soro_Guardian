@@ -11,6 +11,7 @@ import SubscriptionGate from '@/components/SubscriptionGate';
 import PageTransition from '@/components/layout/PageTransition';
 import PullToRefresh from '@/components/layout/PullToRefresh';
 import BottomTabBar from '@/components/layout/BottomTabBar';
+import CarerView from '@/pages/CarerView';
 
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
@@ -55,6 +56,8 @@ const AuthenticatedApp = () => {
                   }
                 />
               ))}
+              {/* Carer view — no layout, no login, token in URL */}
+              <Route path="/carer/:token" element={<CarerView />} />
               <Route path="*" element={<PageNotFound />} />
             </Routes>
           </PageTransition>

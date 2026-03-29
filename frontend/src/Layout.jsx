@@ -111,6 +111,7 @@ const navigationCategories = [
       { title: "Family",           url: createPageUrl("FamilyManagement"), icon: UsersRound },
       { title: "Family Dashboard", url: createPageUrl("FamilyDashboard"),  icon: Users },
       { title: "Family Care",      url: createPageUrl("CarersDashboard"),  icon: HeartHandshake },
+      { title: "Family & Carer Links", url: createPageUrl("FamilyShareManager"), icon: Heart },
     ]
   },
   {
