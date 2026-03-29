@@ -270,6 +270,29 @@ export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, photoUrl = n
           Medications · Implants · Cardiac history<br />
           Allergies · Emergency contacts · Baseline vitals
         </p>
+
+        {/* Backup URL — if screen can't be scanned */}
+        {qrToken && (
+          <div style={{
+            marginTop: 14,
+            padding: '10px 16px',
+            background: 'rgba(255,255,255,0.06)',
+            borderRadius: 10,
+            border: '1px solid rgba(255,255,255,0.12)',
+            maxWidth: 300,
+            textAlign: 'center',
+          }}>
+            <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: '0.68rem', margin: '0 0 4px', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+              If QR cannot be scanned — open on another device:
+            </p>
+            <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.72rem', fontFamily: 'monospace', margin: '0 0 6px', wordBreak: 'break-all' }}>
+              {window.location.origin}/emergency/{qrToken}
+            </p>
+            <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: '0.65rem', margin: 0 }}>
+              PDF backup: {window.location.origin.replace('3000', '8001')}/api/emergency-pdf/{qrToken}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Dismiss — small, out of the way, requires deliberate action */}

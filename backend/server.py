@@ -1,5 +1,6 @@
 from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 from pathlib import Path
@@ -36,6 +37,7 @@ from drift_system import (
     is_maintenance_active, enable_maintenance_mode, keepalive_maintenance,
     disable_maintenance_mode, MAINTENANCE_MAX_MINUTES, KEEPALIVE_INTERVAL_MINUTES
 )
+from emergency_pdf import generate_emergency_pdf_bytes
 
 # ── Agent personas ─────────────────────────────────────────────────────────────
 AGENT_PERSONAS = {
@@ -993,6 +995,71 @@ async def get_emergency_qr(token: str):
     await db["emergency_qr"].update_one({"token": token}, {"$inc": {"access_count": 1}, "$push": {"access_log": {"time": datetime.now(timezone.utc).isoformat(), "ip": "paramedic"}}})
 
     return doc
+
+@api_router.get("/emergency-pdf/{token}")
+async def get_emergency_pdf(token: str):
+    """
+    Backup document — same token as QR, same 2-hour expiry, same deletion.
+    Called when QR cannot be scanned (damaged screen, blood, etc).
+    Paramedic opens this URL on their own device.
+
+    Rules:
+    - Only accessible while emergency QR is active and not expired
+    - After 2 hours: returns 410 Gone and the QR record is deleted
+    - Generates PDF on-demand from the emergency QR data — nothing stored separately
+    - No trace after expiry
+    """
+    doc = await db["emergency_qr"].find_one({"token": token}, {"_id": 0})
+    if not doc:
+        raise HTTPException(
+            status_code=404,
+            detail="This backup document does not exist or has already been deleted."
+        )
+
+    expires_at = datetime.fromisoformat(doc["expires_at"].replace("Z", "+00:00"))
+    if datetime.now(timezone.utc) > expires_at:
+        # Auto-delete — same rule as the QR endpoint
+        await db["emergency_qr"].delete_one({"token": token})
+        raise HTTPException(
+            status_code=410,
+            detail=f"This backup document expired at {expires_at.strftime('%H:%M UTC')} and has been permanently deleted."
+        )
+
+    # Sanitize — ensure all list fields are lists, not None (MongoDB can return None)
+    list_fields = ['medications', 'allergies', 'implanted_devices', 'medical_conditions',
+                   'emergency_contacts', 'treating_doctors']
+    clean = dict(doc)
+    for f in list_fields:
+        if not isinstance(clean.get(f), list):
+            clean[f] = []
+    # Ensure nested dicts
+    for f in ['patient', 'current_vitals', 'personal_baseline', 'cardiac_history']:
+        if not isinstance(clean.get(f), dict):
+            clean[f] = {}
+
+    # Generate PDF from the stored emergency data
+    try:
+        pdf_bytes = generate_emergency_pdf_bytes(clean)
+    except Exception as e:
+        logger.error(f"PDF generation failed: {e}")
+        raise HTTPException(status_code=500, detail="Could not generate backup document.")
+
+    # Log access
+    await db["emergency_qr"].update_one(
+        {"token": token},
+        {"$inc": {"pdf_access_count": 1}, "$push": {"pdf_access_log": {"time": datetime.now(timezone.utc).isoformat()}}}
+    )
+
+    patient_name = (clean.get("patient") or {}).get("full_name") or "Emergency_Record"
+    safe_name = "".join(c for c in str(patient_name) if c.isalnum() or c in "_ ").replace(" ", "_") or "Record"
+    ts = doc.get("timestamp_id", "").replace("-", "_") or "record"
+    filename = f"SORO_{safe_name}_{ts}.pdf"
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 @api_router.post("/emergency-qr/deactivate")
 async def deactivate_emergency_qr():

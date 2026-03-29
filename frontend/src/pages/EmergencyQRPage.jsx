@@ -106,11 +106,27 @@ export default function EmergencyQRPage() {
           </div>
         </div>
         {timeLeft && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(0,0,0,0.25)', padding: '4px 10px', borderRadius: 6, width: 'fit-content' }}>
-            <Clock style={{ width: 14, height: 14, color: 'rgba(255,255,255,0.8)' }} />
-            <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: '0.8rem', fontFamily: 'monospace', fontWeight: 700 }}>
-              Expires in {timeLeft} — then deleted for privacy
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(0,0,0,0.25)', padding: '4px 10px', borderRadius: 6 }}>
+              <Clock style={{ width: 14, height: 14, color: 'rgba(255,255,255,0.8)' }} />
+              <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: '0.8rem', fontFamily: 'monospace', fontWeight: 700 }}>
+                Expires in {timeLeft} — then deleted for privacy
+              </span>
+            </div>
+            {/* Backup PDF — same token, same expiry, generated server-side, no file left on device */}
+            <a
+              href={`${process.env.REACT_APP_BACKEND_URL}/api/emergency-pdf/${token}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 5,
+                background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.3)',
+                color: 'white', padding: '4px 10px', borderRadius: 6,
+                fontSize: '0.78rem', fontWeight: 700, textDecoration: 'none',
+              }}
+            >
+              📄 Backup PDF
+            </a>
           </div>
         )}
       </div>
