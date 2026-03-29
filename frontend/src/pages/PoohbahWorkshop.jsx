@@ -263,7 +263,7 @@ export default function PoohbahWorkshop() {
 
   const selectSession = (s) => {
     // Clean up previous subscription before switching
-    if (unsubRef.current) { unsubRef.current(); unsubRef = null; } // corrected: unsubRef.current() instead of unsubRef.current
+    if (unsubRef.current) { unsubRef.current(); unsubRef.current = null; }
     setSelected(s);
     setChatHistory([]);
     setConversation(null);
