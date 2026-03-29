@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Shield, AlertTriangle, CheckCircle2, RotateCcw, Activity, Zap } from 'lucide-react';
+import { RefreshCw, Shield, AlertTriangle, CheckCircle2, RotateCcw, Activity, Zap, Wrench, Timer, ShieldOff, ShieldCheck, Clock } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -10,6 +10,213 @@ const AGENT_META = {
   jayda:   { icon: '💙', color: 'rgb(244,114,182)', label: 'Jayda',    role: 'Emotional Support' },
   koda:    { icon: '🏃', color: 'rgb(74,222,128)',  label: 'Koda',     role: 'Activity Coach' },
 };
+
+// ── Countdown timer hook ──────────────────────────────────────────────────────
+function useCountdown(expiresAt) {
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  useEffect(() => {
+    if (!expiresAt) { setSecondsLeft(0); return; }
+    const calc = () => {
+      const diff = Math.max(0, Math.floor((new Date(expiresAt) - Date.now()) / 1000));
+      setSecondsLeft(diff);
+      return diff;
+    };
+    calc();
+    const iv = setInterval(() => { if (calc() <= 0) clearInterval(iv); }, 1000);
+    return () => clearInterval(iv);
+  }, [expiresAt]);
+
+  const h = Math.floor(secondsLeft / 3600);
+  const m = Math.floor((secondsLeft % 3600) / 60);
+  const s = secondsLeft % 60;
+  const fmt = h > 0
+    ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
+    : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+
+  return { secondsLeft, formatted: fmt, expired: secondsLeft === 0 && !!expiresAt };
+}
+
+// ── Maintenance Panel ─────────────────────────────────────────────────────────
+function MaintenancePanel({ maintStatus, onRefresh }) {
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ agent_name: 'poohbah', duration_minutes: 30, reason: '' });
+  const [saving, setSaving] = useState(false);
+  const [keepaliveLoading, setKeepaliveLoading] = useState({});
+
+  const config = maintStatus?._config || { max_duration_minutes: 120, keepalive_interval_minutes: 30 };
+
+  // Find any currently active maintenance
+  const activeEntries = Object.entries(maintStatus || {})
+    .filter(([k, v]) => k !== '_config' && v.active);
+
+  const handleEnable = async (e) => {
+    e.preventDefault();
+    if (!form.reason.trim()) return;
+    setSaving(true);
+    try {
+      await fetch(`${API}/api/agents/maintenance/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      setShowForm(false);
+      setForm({ agent_name: 'poohbah', duration_minutes: 30, reason: '' });
+      onRefresh();
+    } catch (e) { console.error(e); }
+    setSaving(false);
+  };
+
+  const handleDisable = async (agentName) => {
+    if (!window.confirm(`Re-engage drift protection for ${agentName.toUpperCase()} now?`)) return;
+    await fetch(`${API}/api/agents/maintenance/disable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent_name: agentName, reason: 'Manually re-engaged by Glenn' }),
+    });
+    onRefresh();
+  };
+
+  const handleKeepalive = async (recordId, agentName) => {
+    setKeepaliveLoading(p => ({ ...p, [agentName]: true }));
+    try {
+      await fetch(`${API}/api/agents/maintenance/keepalive/${recordId}`, { method: 'POST' });
+      onRefresh();
+    } catch (e) { console.error(e); }
+    setKeepaliveLoading(p => ({ ...p, [agentName]: false }));
+  };
+
+  return (
+    <div data-testid="maintenance-panel" className="rounded-xl overflow-hidden mb-6" style={{ border: activeEntries.length > 0 ? '2px solid rgba(251,191,36,0.5)' : '1.5px solid rgba(100,116,139,0.3)' }}>
+      {/* Header */}
+      <div className="px-4 py-3 flex items-center justify-between" style={{ background: activeEntries.length > 0 ? 'rgba(251,191,36,0.1)' : 'rgba(15,23,42,0.8)' }}>
+        <div className="flex items-center gap-2">
+          <Wrench className="w-4 h-4" style={{ color: activeEntries.length > 0 ? 'rgb(253,224,71)' : 'rgb(148,163,184)' }} />
+          <span className="text-sm font-bold" style={{ color: activeEntries.length > 0 ? 'rgb(253,224,71)' : 'rgb(148,163,184)' }}>
+            Maintenance Mode — Dead Man's Switch
+          </span>
+          {activeEntries.length > 0 && (
+            <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: 'rgba(251,191,36,0.2)', color: 'rgb(253,224,71)', border: '1px solid rgba(251,191,36,0.4)' }}>
+              {activeEntries.length} ACTIVE
+            </span>
+          )}
+        </div>
+        <button
+          data-testid="add-maintenance-btn"
+          onClick={() => setShowForm(s => !s)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold"
+          style={{ background: 'rgba(251,191,36,0.15)', border: '1px solid rgba(251,191,36,0.3)', color: 'rgb(253,224,71)' }}
+        >
+          <ShieldOff className="w-3.5 h-3.5" /> Pause Drift Catcher
+        </button>
+      </div>
+
+      {/* Explanation */}
+      <div className="px-4 py-2" style={{ background: 'rgba(10,14,39,0.6)' }}>
+        <p className="text-xs text-gray-500 leading-relaxed">
+          <span className="text-yellow-400 font-bold">Protection ON is the resting state.</span> When you need to make changes to an agent, pause its drift catcher here. The dead man's switch means you must stay active — if you walk away or an emergency happens, protection auto re-engages at expiry. You cannot leave it off indefinitely.
+        </p>
+      </div>
+
+      {/* Enable form */}
+      {showForm && (
+        <form onSubmit={handleEnable} className="p-4" style={{ background: 'rgba(15,23,42,0.95)', borderTop: '1px solid rgba(251,191,36,0.2)' }}>
+          <p className="text-xs text-yellow-300 font-bold mb-3">Pause drift protection for:</p>
+          <div className="grid grid-cols-2 gap-2 mb-3">
+            <select value={form.agent_name} onChange={e => setForm(f => ({ ...f, agent_name: e.target.value }))}
+              className="rounded-lg px-2 py-2 text-sm" style={{ background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(251,191,36,0.3)', color: 'white' }}>
+              <option value="all">All agents</option>
+              {Object.entries(AGENT_META).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
+            </select>
+            <select value={form.duration_minutes} onChange={e => setForm(f => ({ ...f, duration_minutes: Number(e.target.value) }))}
+              className="rounded-lg px-2 py-2 text-sm" style={{ background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(251,191,36,0.3)', color: 'white' }}>
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={60}>1 hour</option>
+              <option value={120}>2 hours (max)</option>
+            </select>
+          </div>
+          <input value={form.reason} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} required
+            placeholder="Reason — what are you changing? (required)" className="w-full rounded-lg px-3 py-2 text-sm mb-3"
+            style={{ background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(251,191,36,0.2)', color: 'white' }} />
+          <div className="p-2 rounded-lg mb-3 text-xs" style={{ background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.3)', color: 'rgb(252,165,165)' }}>
+            Dead man's switch active: you must click "Still Working" every {config.keepalive_interval_minutes} min or protection re-engages automatically.
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg text-sm font-bold"
+              style={{ background: 'rgba(251,191,36,0.2)', border: '1px solid rgba(251,191,36,0.5)', color: 'rgb(253,224,71)' }}>
+              {saving ? 'Enabling...' : 'Pause Drift Catcher'}
+            </button>
+            <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 rounded-lg text-sm text-gray-400">Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {/* Active maintenance entries */}
+      {activeEntries.map(([agentName, status]) => (
+        <ActiveMaintenanceRow
+          key={agentName}
+          agentName={agentName}
+          status={status}
+          config={config}
+          onKeepalive={() => handleKeepalive(status.record_id, agentName)}
+          onDisable={() => handleDisable(agentName)}
+          keepaliveLoading={keepaliveLoading[agentName]}
+        />
+      ))}
+
+      {activeEntries.length === 0 && !showForm && (
+        <div className="px-4 py-3 flex items-center gap-2" style={{ background: 'rgba(34,197,94,0.05)' }}>
+          <ShieldCheck className="w-4 h-4 text-green-400" />
+          <span className="text-xs text-green-400">All drift catchers active — full protection engaged</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActiveMaintenanceRow({ agentName, status, config, onKeepalive, onDisable, keepaliveLoading }) {
+  const meta = AGENT_META[agentName] || { icon: '⚙️', label: agentName.toUpperCase(), color: 'rgb(251,191,36)' };
+  const { secondsLeft, formatted, expired } = useCountdown(status.expires_at);
+  const urgent = secondsLeft > 0 && secondsLeft < 300; // under 5 min — remind to extend
+
+  return (
+    <div className="px-4 py-3 flex items-center gap-3 flex-wrap" style={{ background: 'rgba(251,191,36,0.06)', borderTop: '1px solid rgba(251,191,36,0.15)' }}>
+      <span className="text-base">{meta.icon}</span>
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-bold text-yellow-300">{meta.label} — drift catcher PAUSED</p>
+        <p className="text-xs text-gray-500 truncate">{status.reason}</p>
+      </div>
+      {/* Countdown */}
+      <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg flex-shrink-0" style={{ background: urgent ? 'rgba(220,38,38,0.2)' : 'rgba(15,23,42,0.8)', border: `1px solid ${urgent ? 'rgba(220,38,38,0.5)' : 'rgba(251,191,36,0.3)'}` }}>
+        <Timer className="w-3.5 h-3.5" style={{ color: urgent ? 'rgb(252,165,165)' : 'rgb(253,224,71)' }} />
+        <span className="text-xs font-mono font-bold" style={{ color: urgent ? 'rgb(252,165,165)' : 'rgb(253,224,71)', animation: urgent ? 'sos-pulse 1s infinite' : 'none' }}>
+          {expired ? 'EXPIRED' : formatted}
+        </span>
+      </div>
+      {/* Still Working button */}
+      <button
+        data-testid={`keepalive-${agentName}`}
+        onClick={onKeepalive}
+        disabled={keepaliveLoading || expired}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40"
+        style={{ background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.4)', color: 'rgb(134,239,172)' }}
+        title={`Click every ${config.keepalive_interval_minutes} min to keep maintenance active`}
+      >
+        <Clock className="w-3.5 h-3.5" /> Still Working
+      </button>
+      {/* Re-engage protection */}
+      <button
+        data-testid={`disable-maintenance-${agentName}`}
+        onClick={onDisable}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold"
+        style={{ background: 'rgba(37,99,235,0.15)', border: '1px solid rgba(37,99,235,0.4)', color: 'rgb(147,197,253)' }}
+      >
+        <ShieldCheck className="w-3.5 h-3.5" /> Re-engage Protection
+      </button>
+    </div>
+  );
+}
 
 const SEVERITY_CONFIG = {
   none:     { label: 'Clean',    bg: 'rgba(34,197,94,0.1)',   border: 'rgba(34,197,94,0.3)',   text: 'rgb(134,239,172)', icon: CheckCircle2 },
@@ -109,23 +316,31 @@ function AgentStatusCard({ agentName, statusData, recentChecks }) {
 export default function DriftMinterDashboard() {
   const [allStatus, setAllStatus] = useState({});
   const [recentChecks, setRecentChecks] = useState([]);
+  const [maintStatus, setMaintStatus] = useState({});
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [statusRes, histRes] = await Promise.all([
+      const [statusRes, histRes, maintRes] = await Promise.all([
         fetch(`${API}/api/agents/drift/status`).then(r => r.json()),
         fetch(`${API}/api/agents/drift/history?limit=50`).then(r => r.json()),
+        fetch(`${API}/api/agents/maintenance/status`).then(r => r.json()),
       ]);
       setAllStatus(statusRes || {});
       setRecentChecks(Array.isArray(histRes) ? histRes : []);
+      setMaintStatus(maintRes || {});
     } catch (e) { console.error(e); }
     setLoading(false);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    // Refresh every 15s to keep countdown in sync with backend state
+    const iv = setInterval(load, 15000);
+    return () => clearInterval(iv);
+  }, [load]);
 
   const driftingAgents = Object.entries(allStatus).filter(([, s]) => s?.latest_check?.drifting);
   const cleanAgents = Object.entries(allStatus).filter(([, s]) => !s?.latest_check?.drifting);
@@ -152,7 +367,7 @@ export default function DriftMinterDashboard() {
 
       {/* Summary banner */}
       {!loading && (
-        <div className="rounded-xl p-4 mb-6 flex items-center gap-4 flex-wrap" style={{ background: driftingAgents.length > 0 ? 'rgba(220,38,38,0.1)' : 'rgba(34,197,94,0.08)', border: `1.5px solid ${driftingAgents.length > 0 ? 'rgba(220,38,38,0.4)' : 'rgba(34,197,94,0.3)'}` }}>
+        <div className="rounded-xl p-4 mb-4 flex items-center gap-4 flex-wrap" style={{ background: driftingAgents.length > 0 ? 'rgba(220,38,38,0.1)' : 'rgba(34,197,94,0.08)', border: `1.5px solid ${driftingAgents.length > 0 ? 'rgba(220,38,38,0.4)' : 'rgba(34,197,94,0.3)'}` }}>
           <div className={`w-4 h-4 rounded-full flex-shrink-0 ${driftingAgents.length > 0 ? 'bg-red-500' : 'bg-green-500'}`} style={{ boxShadow: driftingAgents.length > 0 ? '0 0 12px rgba(220,38,38,0.8)' : '0 0 8px rgba(34,197,94,0.6)', animation: driftingAgents.length > 0 ? 'sos-pulse 2s infinite' : 'none' }} />
           <div>
             <p className="font-bold text-sm" style={{ color: driftingAgents.length > 0 ? 'rgb(252,165,165)' : 'rgb(134,239,172)' }}>
@@ -164,6 +379,9 @@ export default function DriftMinterDashboard() {
           </div>
         </div>
       )}
+
+      {/* MAINTENANCE MODE — Dead Man's Switch */}
+      <MaintenancePanel maintStatus={maintStatus} onRefresh={load} />
 
       {/* Tabs */}
       <div className="flex gap-2 mb-5">

@@ -32,7 +32,9 @@ EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
 # ── Anti-Drift System ──────────────────────────────────────────────────────────
 from drift_system import (
-    run_drift_check, get_self_monitoring_addendum, AGENT_CHEAT_SHEETS
+    run_drift_check, get_self_monitoring_addendum, AGENT_CHEAT_SHEETS,
+    is_maintenance_active, enable_maintenance_mode, keepalive_maintenance,
+    disable_maintenance_mode, MAINTENANCE_MAX_MINUTES, KEEPALIVE_INTERVAL_MINUTES
 )
 
 # ── Agent personas ─────────────────────────────────────────────────────────────
@@ -694,6 +696,70 @@ async def manual_revert(conv_id: str):
     )
     return {"reverted": True, "checkpoint_date": checkpoint["created_date"], "message_count": len(restored)}
 
+# ─────────────────────────────────────────────────────────────────────────────
+# MAINTENANCE MODE (Dead Man's Switch)
+# Protection ON is the resting state. Maintenance must be actively held.
+# ─────────────────────────────────────────────────────────────────────────────
+class MaintenanceEnableRequest(BaseModel):
+    agent_name: str          # agent name or "all"
+    duration_minutes: int    # how long, max MAINTENANCE_MAX_MINUTES
+    reason: str
+
+class MaintenanceDisableRequest(BaseModel):
+    agent_name: str
+    reason: Optional[str] = "Manually disabled by Glenn"
+
+@api_router.get("/agents/maintenance/status")
+async def get_maintenance_status():
+    """Get current maintenance mode status for all agents."""
+    agents = list(AGENT_CHEAT_SHEETS.keys()) + ["all"]
+    result = {}
+    for agent in agents:
+        maint = await is_maintenance_active(db, agent)
+        record = maint.get("record") or {}
+        result[agent] = {
+            "active": maint["active"],
+            "expired": maint.get("expired", False),
+            "expires_at": record.get("expires_at"),
+            "reason": record.get("reason"),
+            "keepalive_count": record.get("keepalive_count", 0),
+            "record_id": record.get("id"),
+            "last_keepalive": record.get("last_keepalive"),
+        }
+    result["_config"] = {
+        "max_duration_minutes": MAINTENANCE_MAX_MINUTES,
+        "keepalive_interval_minutes": KEEPALIVE_INTERVAL_MINUTES,
+    }
+    return result
+
+@api_router.post("/agents/maintenance/enable")
+async def enable_maintenance(req: MaintenanceEnableRequest):
+    """Glenn enables maintenance mode — drift protection paused for this agent."""
+    if req.duration_minutes < 1:
+        raise HTTPException(status_code=400, detail="Duration must be at least 1 minute")
+    record = await enable_maintenance_mode(db, req.agent_name, req.duration_minutes, req.reason)
+    return record
+
+@api_router.post("/agents/maintenance/keepalive/{record_id}")
+async def maintenance_keepalive(record_id: str):
+    """
+    Glenn signals 'still working' — extends maintenance window.
+    This is the active HOLD in the dead man's switch.
+    If Glenn doesn't call this every KEEPALIVE_INTERVAL_MINUTES, the window expires.
+    """
+    try:
+        updated = await keepalive_maintenance(db, record_id)
+        return updated
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@api_router.post("/agents/maintenance/disable")
+async def disable_maintenance(req: MaintenanceDisableRequest):
+    """Glenn manually re-engages drift protection before the timer expires."""
+    success = await disable_maintenance_mode(db, req.agent_name, req.reason or "Manually disabled by Glenn")
+    if not success:
+        return {"disabled": False, "message": "No active maintenance found for this agent"}
+    return {"disabled": True, "agent_name": req.agent_name}
 # ─────────────────────────────────────────────────────────────────────────────
 # LEGACY STATUS
 # ─────────────────────────────────────────────────────────────────────────────

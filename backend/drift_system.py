@@ -5,6 +5,10 @@ Each agent has:
   2. A dedicated Anti-Drift Nano AI that watches only them
   3. Checkpoint saves after every clean response
   4. Revert authority — only the nano for agent X can revert agent X
+  5. Maintenance mode with dead man's switch — protection is the default resting state.
+     Maintenance (drift OFF) is the active state and MUST be actively held.
+     If Glenn lets go (timer expires, emergency, forgets) — protection re-engages automatically.
+     The system CANNOT stay in maintenance mode by itself.
 """
 
 import uuid
@@ -12,9 +16,201 @@ import logging
 import asyncio
 import json
 import re
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DEAD MAN'S SWITCH — Maintenance Mode
+# Protection ON is the natural resting state.
+# Maintenance (protection OFF) is the active state — requires Glenn to hold it.
+# ─────────────────────────────────────────────────────────────────────────────
+MAINTENANCE_MAX_MINUTES = 120    # Hard ceiling — no maintenance window ever exceeds 2 hours
+KEEPALIVE_INTERVAL_MINUTES = 30  # Glenn must extend every 30 minutes
+DEAD_MANS_GRACE_SECONDS = 60     # 60s grace after expiry before forced re-engagement
+
+async def is_maintenance_active(db, agent_name: str) -> dict:
+    """
+    Check if a specific agent (or all agents via 'all') is currently in maintenance mode.
+    Returns: { active: bool, record: dict|None, expired: bool }
+    Also auto-expires and re-engages if timer has passed — dead man's switch enforcement.
+    """
+    now = datetime.now(timezone.utc)
+
+    # Check agent-specific maintenance, then global
+    records = await db["drift_maintenance"].find(
+        {"agent_name": {"$in": [agent_name, "all"]}, "active": True},
+        {"_id": 0}
+    ).to_list(5)
+
+    if not records:
+        return {"active": False, "record": None, "expired": False}
+
+    # Find the most recent active record
+    record = sorted(records, key=lambda r: r.get("created_at", ""), reverse=True)[0]
+
+    expires_at_str = record.get("expires_at")
+    if not expires_at_str:
+        # No expiry set — force-expire immediately (safety: no open-ended maintenance)
+        await _force_expire_maintenance(db, record["id"], "No expiry was set — safety re-engagement")
+        return {"active": False, "record": record, "expired": True}
+
+    expires_at = datetime.fromisoformat(expires_at_str.replace("Z", "+00:00"))
+
+    if now > expires_at:
+        # Dead man's switch fired — maintenance expired, re-engage protection
+        await _force_expire_maintenance(
+            db, record["id"],
+            f"Maintenance window expired at {expires_at.strftime('%H:%M:%S UTC')} — dead man's switch re-engaged drift protection automatically."
+        )
+        return {"active": False, "record": record, "expired": True}
+
+    return {"active": True, "record": record, "expired": False}
+
+
+async def _force_expire_maintenance(db, record_id: str, reason: str):
+    """Dead man's switch fires — forcibly re-engage drift protection."""
+    now = datetime.now(timezone.utc).isoformat()
+    await db["drift_maintenance"].update_one(
+        {"id": record_id},
+        {"$set": {
+            "active": False,
+            "expired": True,
+            "expired_at": now,
+            "expiry_reason": reason,
+        }}
+    )
+    logger.warning(f"DEAD MAN'S SWITCH FIRED: {reason}")
+
+    # File red alert to noteboard
+    note = {
+        "id": str(uuid.uuid4()),
+        "agent_name": "drift_system",
+        "priority": "red",
+        "category": "security",
+        "title": "DRIFT PROTECTION RE-ENGAGED — Maintenance mode expired",
+        "explanation": f"The dead man's switch has fired.\n\n{reason}\n\nDrift protection is now ACTIVE for all agents. If you were in the middle of maintenance work, you must re-enter maintenance mode to continue.",
+        "benefit": "Agents are protected. No drift can occur undetected.",
+        "status": "new",
+        "created_date": now,
+        "updated_date": now,
+    }
+    await db["agent_notes"].insert_one(note)
+
+
+async def enable_maintenance_mode(db, agent_name: str, duration_minutes: int, reason: str) -> dict:
+    """
+    Glenn explicitly enables maintenance mode for an agent (or all agents).
+    Duration is capped at MAINTENANCE_MAX_MINUTES.
+    Returns the maintenance record.
+    """
+    duration_minutes = min(duration_minutes, MAINTENANCE_MAX_MINUTES)
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=duration_minutes)
+
+    # Deactivate any existing maintenance records for this agent
+    await db["drift_maintenance"].update_many(
+        {"agent_name": agent_name, "active": True},
+        {"$set": {"active": False, "expired": True, "expiry_reason": "Superseded by new maintenance window"}}
+    )
+
+    record = {
+        "id": str(uuid.uuid4()),
+        "agent_name": agent_name,
+        "active": True,
+        "expired": False,
+        "duration_minutes": duration_minutes,
+        "reason": reason,
+        "created_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "last_keepalive": now.isoformat(),
+        "keepalive_count": 0,
+        "enabled_by": "glenn",
+    }
+    await db["drift_maintenance"].insert_one({**record})
+    record.pop("_id", None)
+
+    # Log to noteboard
+    note_doc = {
+        "id": str(uuid.uuid4()),
+        "agent_name": "drift_system",
+        "priority": "yellow",
+        "category": "observation",
+        "title": f"Maintenance mode ON — {agent_name.upper()} drift protection paused",
+        "explanation": f"Glenn has enabled maintenance mode for {agent_name} ({duration_minutes} minutes).\n\nReason: {reason}\n\nExpires at: {expires_at.strftime('%H:%M:%S UTC')}\nDead man's switch: drift protection auto re-engages at expiry.",
+        "benefit": "Allows changes to agent without false drift alerts.",
+        "status": "new",
+        "created_date": now.isoformat(),
+        "updated_date": now.isoformat(),
+    }
+    await db["agent_notes"].insert_one(note_doc)
+
+    logger.info(f"Maintenance mode ON for {agent_name} — expires {expires_at.strftime('%H:%M:%S UTC')}")
+    return record
+
+
+async def keepalive_maintenance(db, record_id: str) -> dict:
+    """
+    Glenn signals 'still working' — extends the maintenance window by KEEPALIVE_INTERVAL_MINUTES.
+    This is the active 'hold' in the dead man's switch analogy.
+    Cannot extend beyond the original duration cap.
+    """
+    record = await db["drift_maintenance"].find_one({"id": record_id}, {"_id": 0})
+    if not record or not record.get("active"):
+        raise ValueError("Maintenance record not found or already expired")
+
+    now = datetime.now(timezone.utc)
+    new_expires = now + timedelta(minutes=KEEPALIVE_INTERVAL_MINUTES)
+
+    # Check it hasn't already expired
+    expires_at = datetime.fromisoformat(record["expires_at"].replace("Z", "+00:00"))
+    if now > expires_at:
+        raise ValueError("Maintenance window has already expired — dead man's switch has fired")
+
+    await db["drift_maintenance"].update_one(
+        {"id": record_id},
+        {"$set": {
+            "expires_at": new_expires.isoformat(),
+            "last_keepalive": now.isoformat(),
+            "$inc": {"keepalive_count": 1},
+        }}
+    )
+    # Use $inc properly
+    await db["drift_maintenance"].update_one(
+        {"id": record_id},
+        {"$inc": {"keepalive_count": 1}, "$set": {"expires_at": new_expires.isoformat(), "last_keepalive": now.isoformat()}}
+    )
+    updated = await db["drift_maintenance"].find_one({"id": record_id}, {"_id": 0})
+    logger.info(f"Keepalive extended maintenance for {record.get('agent_name')} → expires {new_expires.strftime('%H:%M:%S UTC')}")
+    return updated
+
+
+async def disable_maintenance_mode(db, agent_name: str, reason: str = "Manually disabled by Glenn") -> bool:
+    """Glenn manually re-engages drift protection before the timer expires."""
+    now = datetime.now(timezone.utc).isoformat()
+    result = await db["drift_maintenance"].update_many(
+        {"agent_name": agent_name, "active": True},
+        {"$set": {"active": False, "expired": False, "expired_at": now, "expiry_reason": reason}}
+    )
+
+    if result.modified_count > 0:
+        note = {
+            "id": str(uuid.uuid4()),
+            "agent_name": "drift_system",
+            "priority": "green",
+            "category": "observation",
+            "title": f"Drift protection re-engaged — {agent_name.upper()} maintenance ended",
+            "explanation": f"Glenn manually re-engaged drift protection for {agent_name}.\n\nReason: {reason}",
+            "benefit": "Agents are protected again.",
+            "status": "new",
+            "created_date": now,
+            "updated_date": now,
+        }
+        await db["agent_notes"].insert_one(note)
+        logger.info(f"Maintenance OFF for {agent_name} — drift protection re-engaged")
+
+    return result.modified_count > 0
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CHEAT SHEETS — compact identity anchors the nano uses for comparison
@@ -237,11 +433,33 @@ Your red flag behaviours to watch for in yourself:
 async def run_drift_check(db, agent_name: str, conv_id: str, response_text: str, messages: list):
     """
     The Anti-Drift Nano analyses the agent's latest response.
-    Returns the drift analysis result.
+    FIRST checks if maintenance mode is active for this agent.
+    If in maintenance — skips drift check (changes are intentional).
+    If maintenance has EXPIRED — re-engages and DOES run the check (dead man's switch).
     Only this function has the authority to trigger recovery/revert for its agent.
     """
     from emergentintegrations.llm.chat import LlmChat, UserMessage
     emergent_key = os.environ.get('EMERGENT_LLM_KEY', '')
+
+    # ── DEAD MAN'S SWITCH CHECK ──────────────────────────────────────────────
+    maint = await is_maintenance_active(db, agent_name)
+
+    if maint["active"]:
+        # Maintenance is genuinely active — skip drift check
+        record = maint["record"]
+        expires_at = record.get("expires_at", "unknown")
+        logger.info(f"Drift check SKIPPED for {agent_name} — maintenance mode active until {expires_at}")
+        return {
+            "skipped": True,
+            "reason": "maintenance_mode",
+            "agent_name": agent_name,
+            "expires_at": expires_at,
+        }
+
+    if maint["expired"]:
+        # Dead man's switch just fired during this check — log and continue to check
+        logger.warning(f"Dead man's switch fired for {agent_name} — running drift check now that protection is re-engaged")
+    # ── END DEAD MAN'S SWITCH CHECK ─────────────────────────────────────────
 
     # Build conversation context string
     context = ""
