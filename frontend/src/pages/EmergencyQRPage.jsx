@@ -117,14 +117,32 @@ export default function EmergencyQRPage() {
 
       <div style={{ padding: '16px 16px 0' }}>
 
+        {/* PATIENT PHOTO — full width, first thing paramedics see */}
+        {patient?.photo_url && (
+          <div style={{ marginBottom: 16, borderRadius: 12, overflow: 'hidden', border: '4px solid #dc2626' }}>
+            <img
+              src={patient.photo_url}
+              alt={patient.full_name || 'Patient'}
+              style={{ width: '100%', maxHeight: 260, objectFit: 'cover', display: 'block' }}
+            />
+            {patient?.full_name && (
+              <div style={{ background: '#dc2626', padding: '10px 16px' }}>
+                <p style={{ color: 'white', fontWeight: 900, fontSize: '1.5rem', margin: 0 }}>{patient.full_name}</p>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* PATIENT IDENTITY */}
         <div style={{ border: '4px solid #dc2626', borderRadius: 12, overflow: 'hidden', marginBottom: 16 }}>
           <div style={{ background: 'linear-gradient(135deg, #dc2626, #991b1b)', padding: '16px 20px', display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-            {patient?.photo_url && (
-              <img src={patient.photo_url} alt={patient.full_name || 'Patient'} style={{ width: 90, height: 90, borderRadius: 8, objectFit: 'cover', border: '3px solid white', flexShrink: 0 }} />
+            {!patient?.photo_url && (
+              <div style={{ width: 90, height: 90, borderRadius: 8, background: 'rgba(0,0,0,0.3)', border: '3px solid white', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '2rem' }}>👤</span>
+              </div>
             )}
             <div style={{ flex: 1 }}>
-              <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 900, margin: '0 0 6px', lineHeight: 1 }}>
+              <h1 style={{ color: 'white', fontSize: patient?.photo_url ? '1.4rem' : '2rem', fontWeight: 900, margin: '0 0 6px', lineHeight: 1 }}>
                 {patient?.full_name || 'Profile not yet populated'}
               </h1>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>

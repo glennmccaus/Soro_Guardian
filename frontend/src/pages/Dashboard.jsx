@@ -179,6 +179,7 @@ IMMEDIATE ACTION REQUIRED
           qrToken={beaconToken}
           qrUrl={beaconUrl}
           bpm={latestBpm}
+          photoUrl={profile?.photo_url || null}
           onDismiss={() => setBeaconActive(false)}
         />
       )}

@@ -80,7 +80,7 @@ function useWakeLock() {
 }
 
 // ─── Main Emergency QR Beacon ─────────────────────────────────────────────────
-export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, onDismiss }) {
+export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, photoUrl = null, onDismiss }) {
   const [pulse, setPulse]         = useState(false);   // visual pulse on beat
   const [ringPulse, setRingPulse] = useState(false);   // outer ring pulse
   const audioCtxRef = useRef(null);
@@ -169,16 +169,44 @@ export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, onDismiss })
       </div>
 
       {/* QR code — the whole point */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0, paddingTop: 52 }}>
+
+        {/* Patient photo — shown large so paramedics immediately know they have the right person */}
+        {photoUrl && (
+          <div style={{
+            marginBottom: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 6,
+          }}>
+            <div style={{
+              width: 90,
+              height: 90,
+              borderRadius: '50%',
+              overflow: 'hidden',
+              border: `3px solid ${pulse ? 'rgba(220,38,38,0.9)' : 'rgba(220,38,38,0.5)'}`,
+              boxShadow: pulse ? '0 0 20px rgba(220,38,38,0.7)' : '0 0 8px rgba(220,38,38,0.3)',
+              transition: 'box-shadow 0.1s, border-color 0.1s',
+              flexShrink: 0,
+            }}>
+              <img
+                src={photoUrl}
+                alt="Patient"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Instruction — clear and large */}
         <p style={{
           color: 'white',
           fontWeight: 900,
-          fontSize: 'clamp(1rem, 4vw, 1.3rem)',
+          fontSize: 'clamp(0.9rem, 3.5vw, 1.2rem)',
           letterSpacing: '0.06em',
           textAlign: 'center',
-          margin: '0 0 18px',
+          margin: `0 0 ${photoUrl ? '14px' : '18px'}`,
           textTransform: 'uppercase',
           lineHeight: 1.3,
         }}>
@@ -205,10 +233,10 @@ export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, onDismiss })
             transition: 'all 0.2s ease-out',
           }} />
 
-          {/* QR CODE */}
+          {/* QR CODE — patient photo embedded in centre */}
           <div style={{
             background: 'white',
-            padding: 16,
+            padding: 14,
             borderRadius: 12,
             transform: pulse ? 'scale(1.025)' : 'scale(1)',
             transition: 'transform 0.08s ease-out',
@@ -216,20 +244,27 @@ export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, onDismiss })
           }}>
             <QRCodeSVG
               value={emergencyUrl}
-              size={Math.min(window.innerWidth - 120, window.innerHeight - 280, 260)}
-              level="H"          // highest error correction — scannable even if partially obscured
+              size={Math.min(window.innerWidth - 100, window.innerHeight - (photoUrl ? 340 : 280), 240)}
+              level="H"
               includeMargin={false}
+              imageSettings={photoUrl ? {
+                src: photoUrl,
+                // Photo occupies ~28% of QR — within Level H's 30% correction capacity
+                height: Math.round(Math.min(window.innerWidth - 100, 240) * 0.28),
+                width:  Math.round(Math.min(window.innerWidth - 100, 240) * 0.28),
+                excavate: true,   // clears the QR modules under the photo cleanly
+              } : undefined}
             />
           </div>
         </div>
 
         {/* Secondary instruction */}
         <p style={{
-          color: 'rgba(255,255,255,0.55)',
-          fontSize: '0.82rem',
+          color: 'rgba(255,255,255,0.5)',
+          fontSize: '0.78rem',
           textAlign: 'center',
-          margin: '20px 0 0',
-          lineHeight: 1.5,
+          margin: '16px 0 0',
+          lineHeight: 1.6,
           maxWidth: 280,
         }}>
           Medications · Implants · Cardiac history<br />
@@ -246,12 +281,12 @@ export default function EmergencyBeacon({ qrToken, qrUrl, bpm = 80, onDismiss })
             bottom: 20,
             left: '50%',
             transform: 'translateX(-50%)',
-            background: 'rgba(255,255,255,0.08)',
-            border: '1px solid rgba(255,255,255,0.15)',
-            color: 'rgba(255,255,255,0.4)',
+            background: 'rgba(255,255,255,0.06)',
+            border: '1px solid rgba(255,255,255,0.12)',
+            color: 'rgba(255,255,255,0.35)',
             padding: '8px 20px',
             borderRadius: 20,
-            fontSize: '0.75rem',
+            fontSize: '0.72rem',
             cursor: 'pointer',
           }}
         >
