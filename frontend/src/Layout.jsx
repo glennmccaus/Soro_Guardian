@@ -97,6 +97,7 @@ const navigationCategories = [
       { title: "Emergency Mode",     url: createPageUrl("EmergencyMode"),         icon: Siren },
       { title: "Emergency Contacts", url: createPageUrl("EmergencyContactsPage"), icon: PhoneCall },
       { title: "Emergency QR Code",  url: createPageUrl("EmergencyQRView"),       icon: QrCode },
+      { title: "Home Facilitation",  url: createPageUrl("HomeGuardian"),          icon: HomeIcon },
       { title: "Nearest Hospitals",  url: createPageUrl("HospitalFinder"),        icon: MapPin },
       { title: "Fall Detection",     url: createPageUrl("FallDetection"),         icon: Siren },
       { title: "Car Crash Detection",url: createPageUrl("CarCrashDetection"),     icon: Car },

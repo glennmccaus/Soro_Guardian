@@ -1199,6 +1199,93 @@ async def manual_hospital_arrival(request: Request):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# GOOGLE HOME INTEGRATION — Smart home control for responder facilitation
+# When emergency is active, home devices respond to guide responders to patient.
+# Token configured in .env: GOOGLE_HOME_TOKEN
+# Without token: commands are simulated and logged (safe default).
+# ─────────────────────────────────────────────────────────────────────────────
+GOOGLE_HOME_TOKEN = os.environ.get('GOOGLE_HOME_TOKEN', '')
+
+class HomeCommand(BaseModel):
+    device_id: str
+    command: str                         # e.g. action.devices.commands.LockUnlock
+    params: Optional[Dict[str, Any]] = {}
+    audit_code: Optional[str] = None     # compliance reference e.g. "12.8"
+    triggered_by: Optional[str] = "system"
+
+@api_router.post("/home/command")
+async def send_home_command(cmd: HomeCommand):
+    """
+    Send a command to a Google Home device.
+    If no token configured → simulated (logged only, safe default).
+    All commands are audit-logged regardless.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    simulated = not bool(GOOGLE_HOME_TOKEN)
+
+    result = {"success": False, "simulated": simulated}
+
+    if not simulated:
+        try:
+            import httpx
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    "https://homegraph.googleapis.com/v1/devices:executeRequest",
+                    headers={"Authorization": f"Bearer {GOOGLE_HOME_TOKEN}", "Content-Type": "application/json"},
+                    json={
+                        "requestId": str(uuid.uuid4()),
+                        "inputs": [{"intent": "action.devices.EXECUTE", "payload": {"commands": [{"devices": [{"id": cmd.device_id}], "execution": [{"command": cmd.command, "params": cmd.params}]}]}}]
+                    },
+                    timeout=8.0
+                )
+                result = {"success": resp.status_code == 200, "simulated": False, "status_code": resp.status_code}
+        except Exception as e:
+            logger.error(f"Google Home command failed: {e}")
+            result = {"success": False, "simulated": False, "error": str(e)}
+    else:
+        result = {"success": True, "simulated": True}
+
+    # Audit log every command
+    audit = {
+        "id": str(uuid.uuid4()),
+        "device_id": cmd.device_id,
+        "command": cmd.command,
+        "params": cmd.params,
+        "audit_code": cmd.audit_code,
+        "triggered_by": cmd.triggered_by,
+        "simulated": simulated,
+        "success": result.get("success"),
+        "timestamp": now,
+    }
+    await db["home_audit_log"].insert_one({**audit})
+    logger.info(f"HOME CMD {'[SIM]' if simulated else '[LIVE]'} {cmd.command} → {cmd.device_id} | {cmd.audit_code or ''}")
+    return {**result, "audit_id": audit["id"]}
+
+@api_router.get("/home/audit")
+async def get_home_audit(limit: int = 50):
+    """Retrieve home command audit log."""
+    docs = await db["home_audit_log"].find({}, {"_id": 0}).sort("timestamp", -1).to_list(limit)
+    return docs
+
+class HomeConfig(BaseModel):
+    rooms: Optional[list] = None
+    devices: Optional[dict] = None
+
+@api_router.post("/home/config")
+async def save_home_config(cfg: HomeConfig):
+    """Save the patient's home room/device configuration."""
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {"id": "home_config", "rooms": cfg.rooms, "devices": cfg.devices, "updated_at": now}
+    await db["home_config"].replace_one({"id": "home_config"}, doc, upsert=True)
+    return doc
+
+@api_router.get("/home/config")
+async def get_home_config():
+    """Retrieve the patient's home room/device configuration."""
+    cfg = await db["home_config"].find_one({"id": "home_config"}, {"_id": 0})
+    return cfg or {}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # LEGACY STATUS
 # ─────────────────────────────────────────────────────────────────────────────
 @api_router.get("/status")
