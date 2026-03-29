@@ -141,7 +141,7 @@ export default function CarerDiary({ patientEmail, carerName }) {
           </div>
 
           <Textarea
-            placeholder="E.g., Glenn seems really down today, must watch that or Glenn slept 14 hours today, thats not usual"
+            placeholder="E.g., Admin seems really down today, must watch that or Admin slept 14 hours today, thats not usual"
             value={newNote.note_text}
             onChange={(e) => setNewNote({...newNote, note_text: e.target.value})}
             className="min-h-24"

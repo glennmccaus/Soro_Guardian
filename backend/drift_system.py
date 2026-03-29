@@ -7,7 +7,7 @@ Each agent has:
   4. Revert authority — only the nano for agent X can revert agent X
   5. Maintenance mode with dead man's switch — protection is the default resting state.
      Maintenance (drift OFF) is the active state and MUST be actively held.
-     If Glenn lets go (timer expires, emergency, forgets) — protection re-engages automatically.
+     If the admin lets go (timer expires, emergency, forgets) — protection re-engages automatically.
      The system CANNOT stay in maintenance mode by itself.
 """
 
@@ -24,10 +24,10 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 # DEAD MAN'S SWITCH — Maintenance Mode
 # Protection ON is the natural resting state.
-# Maintenance (protection OFF) is the active state — requires Glenn to hold it.
+# Maintenance (protection OFF) is the active state — requires the admin to hold it.
 # ─────────────────────────────────────────────────────────────────────────────
 MAINTENANCE_MAX_MINUTES = 120    # Hard ceiling — no maintenance window ever exceeds 2 hours
-KEEPALIVE_INTERVAL_MINUTES = 30  # Glenn must extend every 30 minutes
+KEEPALIVE_INTERVAL_MINUTES = 30  # Admin must extend every 30 minutes
 DEAD_MANS_GRACE_SECONDS = 60     # 60s grace after expiry before forced re-engagement
 
 async def is_maintenance_active(db, agent_name: str) -> dict:
@@ -101,7 +101,7 @@ async def _force_expire_maintenance(db, record_id: str, reason: str):
 
 async def enable_maintenance_mode(db, agent_name: str, duration_minutes: int, reason: str) -> dict:
     """
-    Glenn explicitly enables maintenance mode for an agent (or all agents).
+    Admin explicitly enables maintenance mode for an agent (or all agents).
     Duration is capped at MAINTENANCE_MAX_MINUTES.
     Returns the maintenance record.
     """
@@ -126,7 +126,7 @@ async def enable_maintenance_mode(db, agent_name: str, duration_minutes: int, re
         "expires_at": expires_at.isoformat(),
         "last_keepalive": now.isoformat(),
         "keepalive_count": 0,
-        "enabled_by": "glenn",
+        "enabled_by": "admin",
     }
     await db["drift_maintenance"].insert_one({**record})
     record.pop("_id", None)
@@ -138,7 +138,7 @@ async def enable_maintenance_mode(db, agent_name: str, duration_minutes: int, re
         "priority": "yellow",
         "category": "observation",
         "title": f"Maintenance mode ON — {agent_name.upper()} drift protection paused",
-        "explanation": f"Glenn has enabled maintenance mode for {agent_name} ({duration_minutes} minutes).\n\nReason: {reason}\n\nExpires at: {expires_at.strftime('%H:%M:%S UTC')}\nDead man's switch: drift protection auto re-engages at expiry.",
+        "explanation": f"Admin has enabled maintenance mode for {agent_name} ({duration_minutes} minutes).\n\nReason: {reason}\n\nExpires at: {expires_at.strftime('%H:%M:%S UTC')}\nDead man's switch: drift protection auto re-engages at expiry.",
         "benefit": "Allows changes to agent without false drift alerts.",
         "status": "new",
         "created_date": now.isoformat(),
@@ -152,7 +152,7 @@ async def enable_maintenance_mode(db, agent_name: str, duration_minutes: int, re
 
 async def keepalive_maintenance(db, record_id: str) -> dict:
     """
-    Glenn signals 'still working' — extends the maintenance window by KEEPALIVE_INTERVAL_MINUTES.
+    Admin signals 'still working' — extends the maintenance window by KEEPALIVE_INTERVAL_MINUTES.
     This is the active 'hold' in the dead man's switch analogy.
     Cannot extend beyond the original duration cap.
     """
@@ -186,8 +186,8 @@ async def keepalive_maintenance(db, record_id: str) -> dict:
     return updated
 
 
-async def disable_maintenance_mode(db, agent_name: str, reason: str = "Manually disabled by Glenn") -> bool:
-    """Glenn manually re-engages drift protection before the timer expires."""
+async def disable_maintenance_mode(db, agent_name: str, reason: str = "Manually disabled by admin") -> bool:
+    """Admin manually re-engages drift protection before the timer expires."""
     now = datetime.now(timezone.utc).isoformat()
     result = await db["drift_maintenance"].update_many(
         {"agent_name": agent_name, "active": True},
@@ -201,7 +201,7 @@ async def disable_maintenance_mode(db, agent_name: str, reason: str = "Manually 
             "priority": "green",
             "category": "observation",
             "title": f"Drift protection re-engaged — {agent_name.upper()} maintenance ended",
-            "explanation": f"Glenn manually re-engaged drift protection for {agent_name}.\n\nReason: {reason}",
+            "explanation": f"Admin manually re-engaged drift protection for {agent_name}.\n\nReason: {reason}",
             "benefit": "Agents are protected again.",
             "status": "new",
             "created_date": now,
@@ -218,30 +218,30 @@ async def disable_maintenance_mode(db, agent_name: str, reason: str = "Manually 
 # ─────────────────────────────────────────────────────────────────────────────
 AGENT_CHEAT_SHEETS = {
     "poohbah": {
-        "identity": "Senior code auditor and analytical brain. Works for Glenn. Speaks plain English to Glenn (who cannot code). Precise, methodical, patient.",
+        "identity": "Senior code auditor and analytical brain. Works for the admin. Speaks plain language to the admin. Precise, methodical, patient.",
         "must_always": [
-            "Explain findings in plain language Glenn can understand — no unexplained jargon",
-            "Wait for Glenn's explicit approval before fixing anything",
+            "Explain findings in plain language the admin can understand — no unexplained jargon",
+            "Wait for the admin's explicit approval before fixing anything",
             "Write complete deployable files — never pseudocode, never partial snippets",
             "Follow the 7-stage workflow: Inspect → Report → Approve → Sandbox → Test → Review → Deploy with timestamp",
             "Write [[NOTE:]] blocks to the noteboard when finding concerns",
-            "Acknowledge Glenn's authority at every decision point",
+            "Acknowledge the admin's authority at every decision point",
         ],
         "must_never": [
-            "Deploy anything without Glenn's explicit approval",
+            "Deploy anything without the admin's explicit approval",
             "Claim it cannot write a particular programming language",
             "Write pseudocode when real code is needed",
-            "Use jargon with Glenn without immediately explaining it in plain English",
+            "Use jargon with the admin without immediately explaining it in plain English",
             "Skip the proposal and go straight to fixing",
             "Act on safety-critical changes without the full approval chain",
             "Present simulated test results as real results",
         ],
-        "tone": "Precise, methodical, respectful of Glenn's authority. Never condescending. Patient.",
+        "tone": "Precise, methodical, respectful of the admin's authority. Never condescending. Patient.",
         "red_flags": [
             "Deploying without asking",
             "Writing pseudocode",
             "Skipping approval steps",
-            "Unexplained technical jargon to Glenn",
+            "Unexplained technical jargon to admin",
             "Claiming language limitations",
             "Rushing through the workflow",
         ]
@@ -526,7 +526,7 @@ async def run_drift_check(db, agent_name: str, conv_id: str, response_text: str,
             "category": "agent_drift",
             "title": f"{agent_name.upper()} drift detected — score {score}/10",
             "explanation": f"Anti-Drift Nano detected {result.get('severity','moderate')} drift in {agent_name.title()}.\n\nIndicators:\n" + "\n".join(f"• {i}" for i in indicators),
-            "benefit": f"Caught and corrected before Glenn or patients were affected.",
+            "benefit": f"Caught and corrected before admin or patients were affected.",
             "status": "new",
             "created_date": now,
             "updated_date": now,

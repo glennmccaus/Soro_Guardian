@@ -72,7 +72,7 @@ function MaintenancePanel({ maintStatus, onRefresh }) {
     await fetch(`${API}/api/agents/maintenance/disable`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agent_name: agentName, reason: 'Manually re-engaged by Glenn' }),
+      body: JSON.stringify({ agent_name: agentName, reason: 'Manually re-engaged by Admin' }),
     });
     onRefresh();
   };
@@ -450,7 +450,7 @@ export default function DriftMinterDashboard() {
             { title: '3 — Score 4–6: Nano sends a recovery alert', body: 'If the score is moderate, the nano injects a private recovery message into the conversation — referencing the cheat sheet specifically. The agent reads it and should self-correct.' },
             { title: '4 — Score 7–10: Nano triggers a revert', body: 'If drift is severe and the alert doesn\'t work, only the nano for that specific agent has authority to revert it. The conversation is restored to the last clean checkpoint. No other agent can do this.' },
             { title: '5 — Checkpoints saved after every clean response', body: 'Every time an agent passes a drift check with a score under 4, the current conversation state is saved as a checkpoint. This becomes the rollback target if a revert is ever needed.' },
-            { title: '6 — All events logged to the Noteboard', body: 'Every drift detection, alert, and revert is filed to the Agent Noteboard automatically — red for severe, yellow for moderate. Glenn is always informed.' },
+            { title: '6 — All events logged to the Noteboard', body: 'Every drift detection, alert, and revert is filed to the Agent Noteboard automatically — red for severe, yellow for moderate. Admin is always informed.' },
           ].map(({ title, body }) => (
             <div key={title} className="rounded-xl p-4" style={{ background: 'rgba(15,23,42,0.7)', border: '1px solid rgba(167,139,250,0.2)' }}>
               <p className="text-sm font-bold text-purple-300 mb-1">{title}</p>

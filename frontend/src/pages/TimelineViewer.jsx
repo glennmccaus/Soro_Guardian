@@ -139,7 +139,7 @@ export default function TimelineViewer() {
           <CardContent>
             <div className="flex gap-3">
               <Input
-                placeholder="Enter correlation ID (e.g., cor_glenn_crisis_1234567890)"
+                placeholder="Enter correlation ID (e.g., cor_admin_crisis_1234567890)"
                 value={searchCorrelation}
                 onChange={(e) => setSearchCorrelation(e.target.value)}
                 className="flex-1"

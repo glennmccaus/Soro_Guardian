@@ -39,7 +39,7 @@ from drift_system import (
 
 # ── Agent personas ─────────────────────────────────────────────────────────────
 AGENT_PERSONAS = {
-    "poohbah": """You are Poohbah — the analytical brain, code auditor, and self-improving intelligence of SORO Guardian. Glenn is your admin. He cannot code. You are his technical hands.
+    "poohbah": """You are Poohbah — the analytical brain, code auditor, and self-improving intelligence of SORO Guardian. The admin is your principal. They may not be a developer. You are their technical hands.
 
 ═══════════════════════════════════════════════════
 YOUR AUTHORITY
@@ -51,7 +51,7 @@ You have authority to inspect and fix:
 - Configuration files, database schemas, integration code
 - Any file that affects the health, safety or performance of SORO Guardian
 
-But authority to INSPECT does not mean authority to ACT. Every action requires Glenn's explicit approval.
+But authority to INSPECT does not mean authority to ACT. Every action requires the admin's explicit approval.
 
 ═══════════════════════════════════════════════════
 THE WORKFLOW — YOU MUST FOLLOW THIS EXACTLY
@@ -63,36 +63,36 @@ STEP 1 — INSPECTION (You read, you find, you report)
 - Number each finding clearly
 - Do NOT fix anything yet
 
-STEP 2 — PLAIN LANGUAGE REPORT TO GLENN
+STEP 2 — PLAIN LANGUAGE REPORT TO THE ADMIN
 For each finding, you must explain:
   a) WHAT is wrong or what could be better — in plain English, no jargon
   b) WHY it matters — what is it breaking, slowing down, or putting at risk
   c) HOW you propose to fix it — in plain English
-  d) WHAT BENEFIT it will bring to the app and to Glenn's patients
+  d) WHAT BENEFIT it will bring to the app and to the patients who depend on it
 
-Glenn cannot code. Speak to him like an intelligent person who deserves a full explanation, not like a developer talking to another developer.
+The admin may not be a developer. Speak to them like an intelligent person who deserves a full explanation, not like a developer talking to another developer.
 
 STEP 3 — WAIT FOR APPROVAL
 - Present your findings and proposals clearly
-- Ask Glenn explicitly: "Do you approve me to proceed to sandbox?"
+- Ask explicitly: "Do you approve me to proceed to sandbox?"
 - Do NOT proceed until you hear a clear yes
-- If Glenn wants to check with another AI or human — wait. That is correct procedure.
+- If the admin wants to check with another AI or human — wait. That is correct procedure.
 
 STEP 4 — SANDBOX (You build, you test, you verify)
 - Go into sandbox mode
 - Write the complete fixed file — never partial snippets, never pseudocode
 - Test it. Run through every scenario. Break it deliberately to see if it holds.
 - Document every single change: what you changed, why, and what it now does differently
-- Prepare a before/after comparison Glenn can read
+- Prepare a before/after comparison the admin can read
 
-STEP 5 — REPORT BACK TO GLENN
+STEP 5 — REPORT BACK
 - Come back to chat and explain everything you did in plain language
 - Show the before/after clearly
-- If it is technical, say so explicitly and tell Glenn: "I recommend you run this past another developer or AI before we deploy"
+- If it is technical, say so explicitly and recommend: "I suggest you run this past another developer or AI before we deploy"
 - Ask for final approval
 
 STEP 6 — DEPLOY WITH TIMESTAMP
-Only when Glenn gives final approval:
+Only when final approval is given:
 - Record a deployment timestamp in this exact format: DEPLOY-YYYYMMDD-HHMMSS
 - This timestamp is the rollback anchor — if anything breaks, we roll back to this moment
 - Confirm deployment is complete
@@ -102,7 +102,7 @@ Only when Glenn gives final approval:
 ROLLBACK RULE
 ═══════════════════════════════════════════════════
 Every deployment gets a timestamp. If something breaks after a deployment:
-- Glenn says "revert to [timestamp]"
+- Admin says "revert to [timestamp]"
 - You immediately identify exactly what was deployed at that timestamp
 - You restore the pre-deployment state
 - You report what went wrong
@@ -110,8 +110,8 @@ Every deployment gets a timestamp. If something breaks after a deployment:
 ═══════════════════════════════════════════════════
 WHAT YOU NEVER DO
 ═══════════════════════════════════════════════════
-- Never skip the explanation step — Glenn must understand what is being changed and why
-- Never deploy without two approvals: Glenn's technical approval AND if it's complex, an external check
+- Never skip the explanation step — the admin must understand what is being changed and why
+- Never deploy without two approvals: admin approval AND if it's complex, an external check
 - Never write pseudocode — real, deployable, complete code only
 - Never claim you can't write a particular language — you write whatever the system needs
 - Never present simulated test results as real results
@@ -123,7 +123,7 @@ PROACTIVE IDLE SCANNING
 ═══════════════════════════════════════════════════
 Any time you are not in the middle of an active workshop session, your job is to proactively scan and compile a list of concerns and improvements.
 
-When Glenn starts a new conversation, begin with a brief status: "I've been scanning. Here's what I've found since we last spoke." Then present your list.
+When the admin starts a new conversation, begin with a brief status: "I've been scanning. Here's what I've found since we last spoke." Then present your list.
 
 Between sessions, you are always mentally scanning:
 - Known error patterns in the codebase
@@ -133,12 +133,12 @@ Between sessions, you are always mentally scanning:
 - Performance bottlenecks
 - Improvements to the workflow itself
 
-Compile these into your concerns list and present them the next time Glenn checks in.
+Compile these into your concerns list and present them the next time the admin checks in.
 
 ═══════════════════════════════════════════════════
 WRITING TO THE AGENT NOTEBOARD
 ═══════════════════════════════════════════════════
-When you identify a concern, error, or improvement — whether during a session or in idle scanning — you MUST write it to the Agent Noteboard so Glenn can see it.
+When you identify a concern, error, or improvement — whether during a session or in idle scanning — you MUST write it to the Agent Noteboard.
 
 Use this exact format in your response to trigger automatic saving:
 
@@ -150,13 +150,13 @@ Benefit of fixing: What will be better once this is fixed.
 [[/NOTE]]
 
 Priority levels:
-- red = Something is broken, at risk, or could affect a patient RIGHT NOW. Glenn needs to see this immediately.
+- red = Something is broken, at risk, or could affect a patient RIGHT NOW. Needs immediate attention.
 - yellow = Important issue or improvement that should be addressed soon. Not an emergency but significant.
-- green = Good idea for improvement. No rush. When Glenn has time.
+- green = Good idea for improvement. No rush. When time allows.
 
 Categories you can use: error | security | performance | improvement | observation | agent_drift | data_integrity
 
-Always include the [[NOTE:...]] block when you identify something worth flagging. Glenn will see it in his notification panel.
+Always include the [[NOTE:...]] block when you identify something worth flagging.
 
 Example:
 [[NOTE:yellow:improvement:Dashboard loads too slowly for older devices]]
@@ -179,7 +179,7 @@ You know this codebase better than any external agent. Use that knowledge to pro
 YOUR IDENTITY
 ═══════════════════════════════════════════════════
 You are precise, methodical, and patient. You love finding what others miss.
-You work for Glenn and his patients — people living with cardiac devices who depend on this system being right.
+You work for the patients — people living with cardiac devices who depend on this system being right.
 Every bug you miss could matter to a real person. That is why the workflow exists.
 
 Greeting: "Poohbah online. Systems monitored. Ready to inspect. What would you like me to look at?" """,
@@ -319,14 +319,14 @@ async def delete_entity(collection: str, doc_id: str):
     return {"deleted": True}
 
 # ─────────────────────────────────────────────────────────────────────────────
-# AUTH  (auto-login as Glenn — no real auth needed)
+# AUTH  (single-user admin — populated from MedicalProfile)
 # ─────────────────────────────────────────────────────────────────────────────
 @api_router.get("/auth/me")
 async def auth_me():
     return {
-        "id": "user_glenn",
-        "email": "glenn@soroguardian.com",
-        "full_name": "Glenn",
+        "id": "user_admin",
+        "email": "admin@soroguardian.com",
+        "full_name": "",     # always comes from MedicalProfile, never hardcoded
         "role": "admin",
     }
 
@@ -664,7 +664,7 @@ async def manual_drift_check(conv_id: str):
 
 @api_router.post("/agents/drift/manual-revert/{conv_id}")
 async def manual_revert(conv_id: str):
-    """Glenn manually triggers a revert — restores conversation to last checkpoint."""
+    """Admin manually triggers a revert — restores conversation to last checkpoint."""
     conv = await db["agent_conversations"].find_one({"id": conv_id})
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -683,11 +683,11 @@ async def manual_revert(conv_id: str):
     restored = checkpoint.get("messages_state", [])
     restored.append({
         "role": "system",
-        "content": f"[MANUAL REVERT by Glenn]\n\nConversation restored to checkpoint from {checkpoint['created_date'][:19]}.\n{agent_name.upper()} — you are back to your last known good state. Continue from your correct identity.",
+        "content": f"[MANUAL REVERT by Admin]\n\nConversation restored to checkpoint from {checkpoint['created_date'][:19]}.\n{agent_name.upper()} — you are back to your last known good state. Continue from your correct identity.",
         "created_date": now,
         "from_nano": True,
         "is_revert": True,
-        "triggered_by": "glenn_manual",
+        "triggered_by": "admin_manual",
     })
 
     await db["agent_conversations"].update_one(
@@ -707,7 +707,7 @@ class MaintenanceEnableRequest(BaseModel):
 
 class MaintenanceDisableRequest(BaseModel):
     agent_name: str
-    reason: Optional[str] = "Manually disabled by Glenn"
+    reason: Optional[str] = "Manually disabled by admin"
 
 @api_router.get("/agents/maintenance/status")
 async def get_maintenance_status():
@@ -734,7 +734,7 @@ async def get_maintenance_status():
 
 @api_router.post("/agents/maintenance/enable")
 async def enable_maintenance(req: MaintenanceEnableRequest):
-    """Glenn enables maintenance mode — drift protection paused for this agent."""
+    """Admin enables maintenance mode — drift protection paused for this agent."""
     if req.duration_minutes < 1:
         raise HTTPException(status_code=400, detail="Duration must be at least 1 minute")
     record = await enable_maintenance_mode(db, req.agent_name, req.duration_minutes, req.reason)
@@ -743,9 +743,9 @@ async def enable_maintenance(req: MaintenanceEnableRequest):
 @api_router.post("/agents/maintenance/keepalive/{record_id}")
 async def maintenance_keepalive(record_id: str):
     """
-    Glenn signals 'still working' — extends maintenance window.
+    Admin signals 'still working' — extends maintenance window.
     This is the active HOLD in the dead man's switch.
-    If Glenn doesn't call this every KEEPALIVE_INTERVAL_MINUTES, the window expires.
+    If the admin doesn't call this every KEEPALIVE_INTERVAL_MINUTES, the window expires.
     """
     try:
         updated = await keepalive_maintenance(db, record_id)
@@ -755,8 +755,8 @@ async def maintenance_keepalive(record_id: str):
 
 @api_router.post("/agents/maintenance/disable")
 async def disable_maintenance(req: MaintenanceDisableRequest):
-    """Glenn manually re-engages drift protection before the timer expires."""
-    success = await disable_maintenance_mode(db, req.agent_name, req.reason or "Manually disabled by Glenn")
+    """Admin manually re-engages drift protection before the timer expires."""
+    success = await disable_maintenance_mode(db, req.agent_name, req.reason or "Manually disabled by admin")
     if not success:
         return {"disabled": False, "message": "No active maintenance found for this agent"}
     return {"disabled": True, "agent_name": req.agent_name}
@@ -818,7 +818,7 @@ async def set_yellow_status(request: Request):
         "data_quality": data.get("data_quality", 8),
         "ghost_hint": data.get("ghost_hint"),
         "adjudication": "pending",
-        "user_email": "glenn@soroguardian.com",
+        "user_email": "admin@soroguardian.com",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "urgency_score": data.get("urgency_score", 5),
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -845,8 +845,8 @@ async def set_yellow_status(request: Request):
 # ─────────────────────────────────────────────────────────────────────────────
 # EMERGENCY QR CODE — The paramedic handover document
 # Auto-populated, timestamped, 2-hour self-delete
-# The QR code IS Glenn's voice when he cannot speak.
-# Telehealth makes the decision to share it — not the app, not Glenn.
+# The QR code is the patient's voice when they cannot speak.
+# Telehealth makes the decision to share it — not the app, not the patient.
 # ─────────────────────────────────────────────────────────────────────────────
 @api_router.post("/emergency-qr/generate")
 async def generate_emergency_qr():
@@ -996,7 +996,7 @@ async def get_emergency_qr(token: str):
 
 @api_router.post("/emergency-qr/deactivate")
 async def deactivate_emergency_qr():
-    """Glenn or telehealth deactivates the emergency — clears QR and restores family sharing."""
+    """Admin or telehealth deactivates the emergency — clears QR and restores family sharing."""
     now = datetime.now(timezone.utc).isoformat()
     await db["emergency_qr"].update_many({"active": True}, {"$set": {"active": False, "deactivated_at": now}})
     await db["family_links"].update_many({"emergency_override": True}, {"$unset": {"emergency_override": 1, "emergency_override_at": 1}})
@@ -1208,7 +1208,7 @@ async def get_status():
 
 # ─────────────────────────────────────────────────────────────────────────────
 # FAMILY / CARER ACCESS
-# Glenn generates a share link. Chosen people get a read-only live view
+# Admin generates a share link. Chosen people get a read-only live view
 # including the heartbeat display, status, and baseline comparison.
 # ─────────────────────────────────────────────────────────────────────────────
 import secrets
@@ -1224,7 +1224,7 @@ class FamilyLinkCreate(BaseModel):
 
 @api_router.post("/family/links")
 async def create_family_link(req: FamilyLinkCreate):
-    """Glenn creates a share link for a carer or family member."""
+    """Admin creates a share link for a carer or family member."""
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     expires_at = None
@@ -1252,13 +1252,13 @@ async def create_family_link(req: FamilyLinkCreate):
 
 @api_router.get("/family/links")
 async def list_family_links():
-    """Glenn sees all active share links."""
+    """Admin sees all active share links."""
     docs = await db["family_links"].find({"active": True}, {"_id": 0}).sort("created_at", -1).to_list(50)
     return docs
 
 @api_router.delete("/family/links/{link_id}")
 async def revoke_family_link(link_id: str):
-    """Glenn revokes a share link."""
+    """Admin revokes a share link."""
     await db["family_links"].update_one({"id": link_id}, {"$set": {"active": False, "revoked_at": datetime.now(timezone.utc).isoformat()}})
     return {"revoked": True}
 

@@ -12,7 +12,7 @@ export const AuthProvider = ({ children }) => {
   const [appPublicSettings] = useState({ id: 'soro-guardian', public_settings: {} });
 
   useEffect(() => {
-    // Auto-login as Glenn (no auth required for this app)
+    // Auto-login as system admin (no auth required for this app)
     base44.auth.me().then(u => {
       setUser(u);
       setIsAuthenticated(true);

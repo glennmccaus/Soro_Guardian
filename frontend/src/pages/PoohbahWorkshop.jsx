@@ -5,9 +5,9 @@ import { FlaskConical, Upload, CheckCircle2, XCircle, Clock, Send, Copy, Check, 
 const STAGES = [
   { key: 'inspection',         label: '1. Poohbah Reads',    color: 'rgb(167,139,250)' },
   { key: 'proposal_pending',   label: '2. Poohbah Reports',  color: 'rgb(251,191,36)' },
-  { key: 'proposal_approved',  label: '3. Glenn Approves',   color: 'rgb(34,197,94)' },
+  { key: 'proposal_approved',  label: '3. Admin Approves',   color: 'rgb(34,197,94)' },
   { key: 'sandbox',            label: '4. Sandbox & Test',   color: 'rgb(59,130,246)' },
-  { key: 'review_pending',     label: '5. Glenn Reviews',    color: 'rgb(251,146,60)' },
+  { key: 'review_pending',     label: '5. Admin Reviews',    color: 'rgb(251,146,60)' },
   { key: 'snapshot_taken',     label: '6. Snapshot Taken',   color: 'rgb(34,197,94)' },
   { key: 'deployed',           label: '7. Deployed ✓',       color: 'rgb(212,175,55)' },
 ];
@@ -388,20 +388,20 @@ export default function PoohbahWorkshop() {
   };
 
   const askPoohbahToPropose = async () => {
-    await sendToPoohbah(`Based on your inspection, please now write your PLAIN LANGUAGE REPORT for Glenn.
+    await sendToPoohbah(`Based on your inspection, please now write your PLAIN LANGUAGE REPORT for the admin.
 
-Glenn cannot code — speak to him as an intelligent person who deserves a full explanation, not as a developer.
+The admin may not be a developer — speak to him as an intelligent person who deserves a full explanation, not as a developer.
 
 For each finding, clearly state:
 1. WHAT is wrong or what could be better — in plain English
 2. WHY it matters — what is it breaking, slowing down, or putting at risk for the app or for patients
 3. HOW you propose to fix it — describe it clearly without jargon
-4. WHAT BENEFIT it will bring — how will the app or Glenn's patients be better off
+4. WHAT BENEFIT it will bring — how will the app or the patients who depend on this app be better off
 
 Number each finding. Be thorough. Be honest. End with:
-"Glenn — do you approve me to proceed to sandbox and build these fixes?"
+"Admin — do you approve me to proceed to sandbox and build these fixes?"
 
-Do NOT fix anything yet. Wait for Glenn's explicit approval.`);
+Do NOT fix anything yet. Wait for explicit approval.`);
     await updateSession({ stage: 'proposal_pending' });
   };
 
@@ -413,43 +413,43 @@ Do NOT fix anything yet. Wait for Glenn's explicit approval.`);
       admin_approval_1: true,
       admin_approval_1_notes: approval1Notes
     });
-    await sendToPoohbah(`✅ APPROVED — Glenn has given first approval. You may now enter sandbox mode.
+    await sendToPoohbah(`✅ APPROVED — first approval given first approval. You may now enter sandbox mode.
 
-Glenn's notes: ${approval1Notes || 'Proceed exactly as proposed.'}
+Admin notes: ${approval1Notes || 'Proceed exactly as proposed.'}
 
 Instructions for sandbox:
 - Write every complete fixed file — no partial snippets, no pseudocode
 - Test everything. Try to break it deliberately.
 - Document every single change: what changed, why, and what it now does differently
-- Prepare a before/after comparison Glenn can read
-- When done, come back and report. Do NOT deploy until Glenn gives final approval.`);
+- Prepare a clear before/after comparison
+- When done, come back and report. Do NOT deploy until final approval is given.`);
     await updateSession({ stage: 'sandbox' });
   };
 
   const rejectProposal = async () => {
     await updateSession({ stage: 'rejected', admin_approval_1: false, admin_approval_1_notes: approval1Notes });
-    await sendToPoohbah(`❌ NOT APPROVED. Glenn has reviewed your report and is not approving this at this time.
+    await sendToPoohbah(`❌ NOT APPROVED. Admin has reviewed your report and is not approving this at this time.
 
-Glenn's reasoning: ${approval1Notes || 'Changes are not needed right now.'}
+Admin reasoning: ${approval1Notes || 'Changes are not needed right now.'}
 
 Please acknowledge, stand down, and await further instructions.`);
   };
 
   const askPoohbahToShowSandboxResult = async () => {
-    await sendToPoohbah(`Poohbah — please present your complete sandbox results to Glenn now.
+    await sendToPoohbah(`Poohbah — please present your complete sandbox results to the admin now.
 
-Remember: Glenn cannot code. Explain everything in plain language.
+Remember: The admin may not be a developer. Explain everything in plain language.
 
 Your report must include:
 1. Every change you made — described in plain English
 2. A clear before/after for each change
 3. Your test results — what you tested, what happened, did anything break
-4. If anything is complex or technical, say so explicitly and recommend Glenn checks with another developer or AI
-5. Confirm you are ready for Glenn's final review
+4. If anything is complex or technical, say so explicitly and recommend checking with another developer or AI
+5. Confirm you are ready for final review
 
-End with: "Glenn — I am ready for your final approval to deploy with a timestamp. If you want a second opinion on anything, please get it before we proceed."
+End with: "Admin — I am ready for your final approval to deploy with a timestamp. If you want a second opinion on anything, please get it before we proceed."
 
-Do NOT deploy until Glenn gives final approval.`);
+Do NOT deploy until final approval is given.`);
     await updateSession({ stage: 'review_pending' });
   };
 
@@ -469,15 +469,15 @@ Do NOT deploy until Glenn gives final approval.`);
       snapshot_timestamp: snapshotTs,
       snapshot_content: fileContent
     });
-    await sendToPoohbah(`✅ FINAL APPROVAL GRANTED by Glenn.
+    await sendToPoohbah(`✅ FINAL APPROVAL GRANTED.
 
 DEPLOYMENT TIMESTAMP: ${deployId}
 Deployed at: ${now.toLocaleString()}
 
 ${externalAiCheck ? `External AI/Human review notes: ${externalAiCheck}` : ''}
-Glenn's final notes: ${approval2Notes || 'Proceed as presented.'}
+Final notes: ${approval2Notes || 'Proceed as presented.'}
 
-You are now cleared to deploy. This timestamp — ${deployId} — is the rollback anchor. If anything breaks, Glenn will say "revert to ${deployId}" and you will immediately restore the pre-deployment state.
+You are now cleared to deploy. This timestamp — ${deployId} — is the rollback anchor. If anything breaks, Admin can say "revert to ${deployId}" and you will immediately restore the pre-deployment state.
 
 Please:
 1. Confirm deployment is complete
@@ -488,11 +488,11 @@ Please:
 
   const rejectSandbox = async () => {
     await updateSession({ stage: 'rejected', admin_approval_2: false, admin_approval_2_notes: approval2Notes });
-    await sendToPoohbah(`❌ FINAL APPROVAL DENIED. Glenn has not approved this for deployment.
+    await sendToPoohbah(`❌ FINAL APPROVAL DENIED. Admin has not approved this for deployment.
 
 Reason: ${approval2Notes || 'Not satisfied with the result — further work needed.'}
 
-Stand down. Do not deploy. Await Glenn's instructions on how to proceed.`);
+Stand down. Do not deploy. Await instructions on how to proceed.`);
   };
 
   const revertSession = async () => {
@@ -502,13 +502,13 @@ Stand down. Do not deploy. Await Glenn's instructions on how to proceed.`);
     }
     if (!confirm('Trigger a revert? This will instruct Poohbah to roll back all changes from this session.')) return;
     await updateSession({ reverted: true, reverted_at: new Date().toISOString() });
-    await sendToPoohbah(`🔴 REVERT TRIGGERED by Glenn.
+    await sendToPoohbah(`🔴 REVERT TRIGGERED by Admin.
 
 Session: ${selected.session_title}
 Deployment ID: ${selected.snapshot_id}
 Originally deployed at: ${selected.snapshot_timestamp}
 
-Glenn is reverting this deployment. Roll back ALL changes made in this session immediately. Restore every file to its pre-deployment state. Confirm when complete and list exactly what was restored.`);
+Admin is reverting this deployment. Roll back ALL changes made in this session immediately. Restore every file to its pre-deployment state. Confirm when complete and list exactly what was restored.`);
   };
 
   if (loading) return (
@@ -662,7 +662,7 @@ Glenn is reverting this deployment. Roll back ALL changes made in this session i
 
             {/* STAGE: PROPOSAL APPROVAL */}
             {['proposal_pending', 'proposal_approved', 'sandbox', 'review_pending', 'snapshot_taken', 'deployed', 'rejected'].includes(selected.stage) && (
-              <Section title="✅ Step 2 — Glenn's First Approval" color="rgb(251,191,36)">
+              <Section title="✅ Step 2 — First Approval" color="rgb(251,191,36)">
                 <p className="text-xs text-gray-400 mb-3">Poohbah has reported what he found — in plain language. Read his report in the chat below. If you want a second opinion from another AI or developer, do that now. When you are ready, Approve or Reject.</p>
                 {selected.admin_approval_1 ? (
                   <div className="flex items-center gap-2 text-sm text-green-400 mb-2"><CheckCircle2 className="w-4 h-4" /> Proposal Approved</div>
@@ -712,7 +712,7 @@ Glenn is reverting this deployment. Roll back ALL changes made in this session i
 
             {/* STAGE: REVIEW + EXTERNAL AI CHECK */}
             {['review_pending', 'snapshot_taken', 'deployed'].includes(selected.stage) && (
-              <Section title="🔍 Step 4 — Glenn's Final Review + Optional Second Opinion" color="rgb(251,146,60)">
+              <Section title="🔍 Step 4 — Final Review + Optional Second Opinion" color="rgb(251,146,60)">
                 <p className="text-xs text-gray-400 mb-3">Poohbah has presented his results. Read everything carefully. If it feels technical or uncertain, paste the output into another AI (ChatGPT, Claude) or ask a developer to review it. Only approve when you are satisfied.</p>
                 <div className="mb-3">
                   <label className="text-xs text-gray-400 block mb-1">Second opinion notes — paste feedback from another AI or developer here (optional but recommended for complex changes):</label>
@@ -754,7 +754,7 @@ Glenn is reverting this deployment. Roll back ALL changes made in this session i
                 <div className="p-3 rounded-lg mb-3" style={{ background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.3)' }}>
                   <p className="text-xs text-gray-400 mb-1">Deployment ID (rollback anchor):</p>
                   <p className="text-yellow-400 font-mono font-bold text-sm">{selected.snapshot_id}</p>
-                  <p className="text-xs text-gray-500 mt-2">To revert: Tell Glenn to click the Revert button above, or say "revert to {selected.snapshot_id}" to Poohbah in chat.</p>
+                  <p className="text-xs text-gray-500 mt-2">To revert: Click the Revert button above, or say "revert to {selected.snapshot_id}" to Poohbah in chat.</p>
                 </div>
                 {selected.reverted && (
                   <div className="flex items-center gap-2 text-red-400 text-xs">

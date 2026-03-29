@@ -101,7 +101,7 @@ export default function HandoverPlan() {
               <div className="bg-blue-50 p-6 rounded-lg border-2 border-blue-200">
                 <h3 className="font-bold text-blue-900 text-xl mb-3">What This Document Is</h3>
                 <p className="text-blue-800 leading-relaxed">
-                  This is the complete handover plan for SORO Guardian - a medical emergency system built by Glenn after 20 years of cardiac episodes, 4 times coding blue, and countless terrifying ambulance rides. Every feature exists because Glenn lived through that nightmare and built the solution he desperately needed.
+                  This is the complete handover plan for SORO Guardian - a medical emergency system built by Admin after 20 years of cardiac episodes, 4 times coding blue, and countless terrifying ambulance rides. Every feature exists because Admin lived through that nightmare and built the solution he desperately needed.
                 </p>
               </div>
 
@@ -137,7 +137,7 @@ export default function HandoverPlan() {
                   Without This Plan
                 </h3>
                 <p className="text-orange-800 leading-relaxed">
-                  Without succession planning, SORO dies when Glenn does. 20 years of suffering, 4 cardiac arrests, and a complete medical emergency system built on a phone - all gone. Thousands of future cardiac patients will continue to suffer the same nightmares Glenn endured. This cannot happen.
+                  Without succession planning, SORO dies when Admin does. 20 years of suffering, 4 cardiac arrests, and a complete medical emergency system built on a phone - all gone. Thousands of future cardiac patients will continue to suffer the same nightmares Admin endured. This cannot happen.
                 </p>
               </div>
 

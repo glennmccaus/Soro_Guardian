@@ -79,13 +79,13 @@ const entities = new Proxy({}, {
   },
 });
 
-// Auth — returns a static user (Glenn). No login required.
+// Auth — returns the system admin user. No login required for single-user deployment.
 const auth = {
   async me() {
     return {
-      id: 'user_glenn',
-      email: 'glenn@soroguardian.com',
-      full_name: 'Glenn',
+      id: 'user_admin',
+      email: 'admin@soroguardian.com',
+      full_name: '',         // populated from MedicalProfile, not hardcoded
       role: 'admin',
     };
   },
@@ -93,8 +93,7 @@ const auth = {
     return true;
   },
   async updateMe(data) {
-    // No-op — would update user profile in a real auth system
-    return { id: 'user_glenn', email: 'glenn@soroguardian.com', full_name: 'Glenn', role: 'admin', ...data };
+    return { id: 'user_admin', email: 'admin@soroguardian.com', full_name: '', role: 'admin', ...data };
   },
   logout(returnUrl) {
     console.log('Logout called');

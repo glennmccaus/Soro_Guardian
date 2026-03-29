@@ -1,75 +1,114 @@
-# SORO Guardian — PRD
+# SORO Guardian — Product PRD
 
-## Overview
-SORO Guardian is a health companion app built by Glenn — a cardiac patient who has had 8 heart attacks, 8 stents, a pacemaker/defibrillator, and lives with one of the most severe cases of VT recorded, resulting in ambulance trips every ~3 months for 20 years.
+## What This Is
+SORO Guardian is a medical companion platform built for people living with serious cardiac conditions — ICDs, pacemakers, ventricular tachycardia, heart failure, complex cardiac histories.
+
+It was designed from lived experience — twenty years of VT episodes, ambulance trips, defibrillator firings, and the struggle of trying to communicate vital medical context while barely able to breathe.
 
 **Core philosophy:** "When you can't speak, we speak for you."
-The QR code is Glenn's voice when he cannot breathe.
-The heartbeat is his daughter's peace of mind at 3am.
-The baseline context is what paramedics need when his numbers are completely outside normal ranges.
+
+This is not built for one person. It is built for everyone who lives with what that person lives with.
+
+---
+
+## The Problem This Solves
+
+During a cardiac emergency — VT, defibrillator firing, loss of consciousness — the patient cannot speak. Paramedics ask critical questions the patient cannot answer. The patient's numbers are wildly outside population norms because their baseline is different. Family members ring constantly while doctors are trying to work.
+
+SORO Guardian addresses all of this:
+- The QR code is the patient's voice
+- The baseline comparison tells paramedics what "normal" actually means for this patient
+- The family heartbeat view gives peace of mind without interference
+- The hospital arrival message tells family when to step back and let professionals work
+
+---
 
 ## Architecture
-- **Frontend**: React (CRA/craco), SORO Guardian dark blue/gold design
-- **Backend**: FastAPI + MongoDB  
-- **Auth**: Auto-login as Glenn (admin)
-- **AI**: OpenAI GPT-4.1 via Emergent LLM key
+- **Frontend**: React (CRA/craco), SORO Guardian dark blue/gold design system
+- **Backend**: FastAPI + MongoDB
+- **Auth**: Single-user admin mode (auth expansion planned for multi-user)
+- **AI Agents**: OpenAI GPT-4.1 via Emergent LLM key
 
-## What's Been Built
+---
 
-### 2026-03-29 — Full Migration + Core Systems
+## Core Systems Built
 
-**App Migration** — Base44 → Emergent
-- Full SORO Guardian frontend + compatibility shim
-- FastAPI backend with generic entity CRUD
+### Patient Status — Traffic Light
+- 🟢 Green: vitals within personal baseline
+- 🟡 Yellow: scanner detects deviation — agents investigate, no panic
+- 🔴 Red: agents agree + human confirms + emergency chain activates
 
-**AI Agents** — Poohbah, SORO, Nelson, Jayda, Koda
+### Emergency QR Code
+- Auto-populated with all patient data on emergency activation
+- Patient photo, name, blood type, Medicare, address
+- Current vitals vs **personal baseline** (not population averages)
+- All medications (critical flagged), allergies, implants, cardiac history
+- Timestamped: `QR-YYYYMMDD-HHMMSS`
+- **Self-deletes after 2 hours** — automatic privacy protection
+- Telehealth hands it to paramedics — not the app, not the patient
 
-**Poohbah's Workshop** — 7-stage code audit workflow with timestamped deployments
+### Family & Carer View
+- Glass love heart with anatomical heart beating at patient's actual BPM
+- Lub-dub audio toggleable and in sync
+- Admin creates share links per person — controls what each sees
+- During emergency: vitals turn off, GPS tracking activates
+- Family sees: "Your loved one is being cared for." Nothing more.
+- Moving dot toward hospital with distance
+- On GPS-confirmed hospital arrival: "[Name] has made it to [Hospital] now with professionally trained medical staff. Give some time for staff to diagnose before calling. — SORO Guardian"
+- **Name only appears when GPS + hospital + profile all confirmed**
 
-**Agent Noteboard** — 🔴/🟡/🟢 priority concerns from all agents, sidebar notification badge
+### AI Agent System
+- **Poohbah**: Code auditor, idle scanner, 7-stage workshop workflow
+- **SORO**: Warm health companion, plain language, never diagnoses
+- **Nelson**: Clinical validator, evidence-based, never diagnoses
+- **Jayda**: Emotional support, listens first
+- **Koda**: Activity coach within cardiac constraints
 
-**Anti-Drift System** — Each agent has self-monitoring + dedicated nano AI watcher
-- Scores 0–10, alerts at 4+, reverts at 7+
+### Anti-Drift System
+- Each agent self-monitors before every response
+- Dedicated nano AI watches each agent independently
+- Scores 0–10: 4+ = alert, 7+ = revert to last checkpoint
 - Only each agent's own nano can revert that agent
+- Dead man's switch on maintenance mode (max 2hr, requires active keepalive)
 
-**Dead Man's Switch** — Maintenance mode with forced auto-re-engagement
-- Protection ON is resting state
-- Must be actively held by Glenn (keepalive every 30min)
-- Max 2 hour windows, no indefinite maintenance
+### Agent Noteboard
+- All agents write 🔴/🟡/🟢 priority concerns
+- Auto-parsed from `[[NOTE:priority:category:title]]` format
+- Sidebar notification badge pulses red when urgent
 
-**Family & Carer Access** (`/FamilyShareManager`)
-- Glass love heart with anatomical heart beating inside at Glenn's actual BPM
-- Lub-dub audio syncable to the beat
-- Expandable/contracts like a real heart (systole/diastole)
-- Generate share links — choose exactly what each person sees
-- Revokable instantly
-- Auto-refreshes every 30s
-- The heartbeat changes pace with the data — 65 BPM (calm) to 180 BPM (VT)
-- Glenn's daughter bookmarks her link, opens it at 3am, sees the heart beating at dad's pace, goes back to sleep
+---
 
-**Carer View** (`/carer/:token`)
-- Token-based, no login required
-- Status banner: Everything looks fine / Something to keep an eye on / Something is happening
-- Heartbeat display with sound toggle
-- Vitals with baseline comparison
-- Revokable by Glenn instantly
+## Privacy Rules
+- No patient names appear in public-facing views until GPS + hospital + profile all confirmed
+- Emergency QR auto-deletes after 2 hours
+- GPS tracking only active during emergency, stops immediately on deactivation
+- Family links instantly revocable
+
+---
 
 ## Admin Access
 - Password: `soro2026`
-- User: Glenn (auto-login)
-- localStorage: `soro_disclaimer_accepted=true`, `soro-role=admin`
+- All patient data comes from Medical Profile — nothing hardcoded
+- localStorage for testing: `soro_disclaimer_accepted=true`, `soro-role=admin`
+
+---
 
 ## P0 Complete ✅
-- App loads and runs
-- Poohbah's Workshop with full workflow
-- All agents with drift protection and dead man's switch
-- Family heartbeat view — glass love heart + anatomical heart
-- Family share link management
+- Full app migration and deployment ready
+- Traffic light status system
+- Emergency QR with 2hr self-delete and baseline comparison
+- Family heartbeat view (glass love heart)
+- GPS tracking + hospital arrival message
+- AI agents with drift protection
+- Agent Noteboard with notifications
+- Poohbah Workshop with full workflow
 
 ## P1 Backlog
-- Fill in MedicalProfile with Glenn's actual baseline numbers (normal HR, BP, SpO2)
-- Add vitals entry (VitalSign records) so heartbeat shows real data
-- Emergency QR code with baseline comparison for paramedics
-- Twilio video (needs keys)
-- Email/SMS alerts (needs provider)
-- The beating heart audio file (Glenn has a recording matching his heart rate in VT)
+- Multi-user support (each patient has their own profile/data)
+- Medical Profile data entry UI (cardiac history, stents, implants, medications)
+- Vitals entry (manual + wearable sync)
+- Real hospital database for auto-arrival detection
+- Twilio video sessions (needs keys)
+- Email/SMS alerts (needs provider keys)
+- PBS medication lookup
+- Peer support forum

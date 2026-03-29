@@ -387,7 +387,7 @@ export default function LocationManager() {
             <p>✅ <strong>Phone App Integration:</strong> Your phone (iOS/Android) scans WiFi signals in the background</p>
             <p>✅ <strong>Emergency Activation:</strong> When you press SOS, it sends WiFi fingerprint + GPS</p>
             <p>✅ <strong>Smart Matching:</strong> System recognizes "You're at Home" instead of coordinates</p>
-            <p>✅ <strong>Emergency Contacts:</strong> Get notified with "Glenn is at Shopping Center" - much clearer!</p>
+            <p>✅ <strong>Emergency Contacts:</strong> Get notified with "Admin is at Shopping Center" - much clearer!</p>
             <p>✅ <strong>Indoor Accuracy:</strong> Works where GPS fails - inside buildings, shopping centers, hospitals</p>
             <p>✅ <strong>Privacy:</strong> Only YOU can see your saved locations, WiFi data is encrypted</p>
           </CardContent>
