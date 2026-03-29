@@ -761,6 +761,249 @@ async def disable_maintenance(req: MaintenanceDisableRequest):
         return {"disabled": False, "message": "No active maintenance found for this agent"}
     return {"disabled": True, "agent_name": req.agent_name}
 # ─────────────────────────────────────────────────────────────────────────────
+# TRAFFIC LIGHT PATIENT STATUS
+# The app NEVER makes medical decisions. It detects patterns, escalates to
+# humans, and provides information. All decisions belong to telehealth/doctors.
+# ─────────────────────────────────────────────────────────────────────────────
+@api_router.get("/patient/status")
+async def get_patient_status():
+    """
+    Current traffic light status:
+    GREEN  = vitals within personal baseline (normal)
+    YELLOW = deviation detected — agents reviewing, no panic
+    RED    = agents agreed + human confirmed + emergency active
+    """
+    # Check for active emergency first
+    active_emergency = await db["emergency_qr"].find_one({"active": True}, {"_id": 0})
+    if active_emergency:
+        expires_at = datetime.fromisoformat(active_emergency["expires_at"].replace("Z", "+00:00"))
+        if datetime.now(timezone.utc) < expires_at:
+            return {
+                "level": "red",
+                "message": "Emergency active",
+                "color": "red",
+                "emergency_id": active_emergency.get("id"),
+                "activated_at": active_emergency.get("created_at"),
+                "expires_at": active_emergency.get("expires_at"),
+            }
+        else:
+            # Expired — deactivate
+            await db["emergency_qr"].update_one({"id": active_emergency["id"]}, {"$set": {"active": False}})
+
+    # Check for active scanner maybes (yellow)
+    pending_maybe = await db["ScannerMaybe"].find_one({"adjudication": "pending"}, {"_id": 0})
+    if pending_maybe:
+        return {
+            "level": "yellow",
+            "message": "Anomaly under review — agents investigating",
+            "color": "yellow",
+            "maybe_id": pending_maybe.get("id"),
+        }
+
+    return {"level": "green", "message": "All clear — vitals within normal range", "color": "green"}
+
+@api_router.post("/patient/status/yellow")
+async def set_yellow_status(request: Request):
+    """Agents flag an anomaly — move to yellow. Does not trigger emergency."""
+    data = await request.json()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "priority_tier": data.get("priority_tier", "standard_maybe"),
+        "flag_reason": data.get("flag_reason", "Automated anomaly detection"),
+        "heart_rate": data.get("heart_rate"),
+        "deviation_sd": data.get("deviation_sd", 0),
+        "anomaly_severity": data.get("anomaly_severity", 0),
+        "baseline_uncertainty": data.get("baseline_uncertainty", 0),
+        "ghost_divergence": data.get("ghost_divergence", 0),
+        "data_quality": data.get("data_quality", 8),
+        "ghost_hint": data.get("ghost_hint"),
+        "adjudication": "pending",
+        "user_email": "glenn@soroguardian.com",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "urgency_score": data.get("urgency_score", 5),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db["ScannerMaybe"].insert_one({**doc})
+    doc.pop("_id", None)
+
+    # File to noteboard
+    note = {
+        "id": str(uuid.uuid4()),
+        "agent_name": "soro",
+        "priority": "yellow",
+        "category": "observation",
+        "title": f"YELLOW — Anomaly flagged: {data.get('flag_reason', 'Vitals outside baseline')}",
+        "explanation": f"Priority: {data.get('priority_tier', 'standard')}\nDeviation: {data.get('deviation_sd', 0):.1f} standard deviations\nHR: {data.get('heart_rate', 'unknown')} BPM\n\nAgents are reviewing. No action yet.",
+        "benefit": "Early warning caught before escalation needed.",
+        "status": "new",
+        "created_date": datetime.now(timezone.utc).isoformat(),
+        "updated_date": datetime.now(timezone.utc).isoformat(),
+    }
+    await db["agent_notes"].insert_one(note)
+    return doc
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EMERGENCY QR CODE — The paramedic handover document
+# Auto-populated, timestamped, 2-hour self-delete
+# The QR code IS Glenn's voice when he cannot speak.
+# Telehealth makes the decision to share it — not the app, not Glenn.
+# ─────────────────────────────────────────────────────────────────────────────
+@api_router.post("/emergency-qr/generate")
+async def generate_emergency_qr():
+    """
+    Generate the emergency QR record.
+    Called when: telehealth confirms paramedics needed.
+    Populates with ALL patient data. Timestamped. 2-hour self-delete.
+    """
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(hours=2)
+
+    # Pull all patient data
+    profile = await db["MedicalProfile"].find_one({}, {"_id": 0})
+    medications = await db["Medication"].find({}, {"_id": 0}).to_list(100)
+    contacts = await db["EmergencyContact"].find({}, {"_id": 0}).to_list(20)
+    doctors = await db["Doctor"].find({}, {"_id": 0}).to_list(20)
+    latest_vital = await db["VitalSign"].find_one({}, {"_id": 0}, sort=[("recorded_at", -1)])
+    baseline_vitals = await db["VitalSign"].find({}, {"_id": 0}).sort("recorded_at", -1).to_list(30)
+
+    # Calculate personal baseline from last 30 readings
+    hr_values = [v.get("heart_rate") for v in baseline_vitals if v.get("heart_rate")]
+    bp_sys_values = [v.get("blood_pressure_systolic") for v in baseline_vitals if v.get("blood_pressure_systolic")]
+    spo2_values = [v.get("oxygen_saturation") or v.get("spo2") for v in baseline_vitals if v.get("oxygen_saturation") or v.get("spo2")]
+
+    baseline = {}
+    if hr_values:
+        baseline["usual_hr"] = f"{min(hr_values):.0f}–{max(hr_values):.0f} BPM (avg {sum(hr_values)/len(hr_values):.0f})"
+    if bp_sys_values:
+        baseline["usual_bp_systolic"] = f"{sum(bp_sys_values)/len(bp_sys_values):.0f} mmHg avg"
+    if spo2_values:
+        baseline["usual_spo2"] = f"{sum(spo2_values)/len(spo2_values):.1f}%"
+
+    # Format medications for paramedic view
+    meds_formatted = []
+    for m in medications:
+        meds_formatted.append({
+            "name": m.get("medication_name") or m.get("name"),
+            "dosage": m.get("dosage"),
+            "frequency": m.get("frequency"),
+            "is_critical": m.get("is_critical", False),
+            "last_taken": m.get("last_taken"),
+        })
+
+    # Generate deployment-style timestamp ID
+    pad = lambda n: str(n).zfill(2)
+    ts_id = f"QR-{now.year}{pad(now.month)}{pad(now.day)}-{pad(now.hour)}{pad(now.minute)}{pad(now.second)}"
+    token = secrets.token_urlsafe(24)
+
+    qr_doc = {
+        "id": str(uuid.uuid4()),
+        "token": token,
+        "timestamp_id": ts_id,
+        "active": True,
+        "created_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+
+        # Patient identity
+        "patient": {
+            "full_name": profile.get("full_name") if profile else "Glenn",
+            "date_of_birth": profile.get("date_of_birth") if profile else None,
+            "blood_type": profile.get("blood_type") if profile else None,
+            "photo_url": profile.get("photo_url") if profile else None,
+            "address": profile.get("address") if profile else None,
+            "phone": profile.get("phone_number") if profile else None,
+            "medicare": profile.get("insurance_number") if profile else None,
+        },
+
+        # Current vitals vs baseline
+        "current_vitals": latest_vital,
+        "personal_baseline": baseline,
+        "baseline_context": "The numbers above are THIS patient's PERSONAL normal. His baseline is different from population averages due to pacemaker/defibrillator and cardiac history.",
+
+        # Critical history
+        "cardiac_history": profile.get("cardiac_history") if profile else None,
+        "medical_conditions": profile.get("medical_conditions", []) if profile else [],
+        "allergies": profile.get("allergies", []) if profile else [],
+        "implanted_devices": profile.get("implanted_devices", []) if profile else [],
+        "past_surgeries": profile.get("past_surgeries", []) if profile else [],
+
+        # Medications
+        "medications": meds_formatted,
+
+        # Contacts
+        "emergency_contacts": [{"name": c.get("name"), "relationship": c.get("relationship"), "phone": c.get("phone_number"), "is_primary": c.get("is_primary")} for c in contacts],
+
+        # Treating doctors
+        "treating_doctors": [{"name": d.get("doctor_name") or d.get("name"), "specialty": d.get("specialty"), "phone": d.get("phone_number")} for d in doctors],
+
+        # Paramedic quick-reference
+        "paramedic_notes": profile.get("emergency_notes") if profile else None,
+        "defibrillator_info": profile.get("cardiac_history", {}).get("pacemaker_defib") if profile else None,
+    }
+
+    await db["emergency_qr"].insert_one({**qr_doc})
+    qr_doc.pop("_id", None)
+
+    # Deactivate all family vitals sharing during emergency
+    await db["family_links"].update_many(
+        {"active": True},
+        {"$set": {"emergency_override": True, "emergency_override_at": now.isoformat()}}
+    )
+
+    # File red alert to noteboard
+    note = {
+        "id": str(uuid.uuid4()),
+        "agent_name": "soro",
+        "priority": "red",
+        "category": "observation",
+        "title": f"EMERGENCY QR GENERATED — {ts_id}",
+        "explanation": f"Emergency QR code has been generated and is active.\nToken: {ts_id}\nExpires: {expires_at.strftime('%H:%M:%S UTC')} (2 hours from now)\n\nFamily vitals sharing has been suppressed. SORO is messaging family.",
+        "benefit": "Paramedics have all information. Family are informed without seeing emergency details.",
+        "status": "new",
+        "created_date": now.isoformat(),
+        "updated_date": now.isoformat(),
+    }
+    await db["agent_notes"].insert_one(note)
+
+    logger.warning(f"EMERGENCY QR GENERATED: {ts_id} — expires {expires_at.isoformat()}")
+    return {"token": token, "timestamp_id": ts_id, "expires_at": expires_at.isoformat(), "qr_url": f"/emergency/{token}"}
+
+@api_router.get("/emergency-qr/{token}")
+async def get_emergency_qr(token: str):
+    """
+    Paramedic scans QR → gets full patient record.
+    No login required. Token is the key.
+    Returns 410 Gone if expired (auto privacy protection).
+    Data is marked for deletion after expiry.
+    """
+    doc = await db["emergency_qr"].find_one({"token": token}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="QR code not found or has been deleted.")
+
+    expires_at = datetime.fromisoformat(doc["expires_at"].replace("Z", "+00:00"))
+    if datetime.now(timezone.utc) > expires_at:
+        # Auto-delete the record — privacy protection
+        await db["emergency_qr"].delete_one({"token": token})
+        raise HTTPException(
+            status_code=410,
+            detail=f"This emergency QR code expired at {expires_at.strftime('%H:%M UTC')} and has been deleted for privacy."
+        )
+
+    # Increment access count
+    await db["emergency_qr"].update_one({"token": token}, {"$inc": {"access_count": 1}, "$push": {"access_log": {"time": datetime.now(timezone.utc).isoformat(), "ip": "paramedic"}}})
+
+    return doc
+
+@api_router.post("/emergency-qr/deactivate")
+async def deactivate_emergency_qr():
+    """Glenn or telehealth deactivates the emergency — clears QR and restores family sharing."""
+    now = datetime.now(timezone.utc).isoformat()
+    await db["emergency_qr"].update_many({"active": True}, {"$set": {"active": False, "deactivated_at": now}})
+    await db["family_links"].update_many({"emergency_override": True}, {"$unset": {"emergency_override": 1, "emergency_override_at": 1}})
+    await db["ScannerMaybe"].update_many({"adjudication": "pending"}, {"$set": {"adjudication": "resolved_emergency_over", "adjudication_at": now}})
+    return {"deactivated": True}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # LEGACY STATUS
 # ─────────────────────────────────────────────────────────────────────────────
 @api_router.get("/status")
@@ -841,10 +1084,35 @@ async def family_view(token: str):
         if now > expires:
             raise HTTPException(status_code=410, detail="This link has expired")
 
+    # Check for emergency override — vitals turn off during active emergency
+    emergency_active = link.get("emergency_override", False)
+    if emergency_active:
+        # Verify emergency is still actually active
+        active_qr = await db["emergency_qr"].find_one({"active": True}, {"_id": 0})
+        if not active_qr:
+            # Emergency is over — clear the override
+            await db["family_links"].update_one({"token": token}, {"$unset": {"emergency_override": 1}})
+            emergency_active = False
+
+    if emergency_active:
+        return {
+            "label": link.get("label"),
+            "status": {"level": "red", "message": "Something is happening. SORO has been in touch.", "color": "red"},
+            "heart_rate": None,
+            "vitals": None,
+            "vitals_history": [],
+            "baseline": None,
+            "medications": [],
+            "contacts": [],
+            "share_heartbeat": False,
+            "emergency_active": True,
+            "emergency_message": "SORO has already been in touch. Please keep your phone on. Your loved one is being cared for.",
+            "last_updated": datetime.now(timezone.utc).isoformat(),
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     # Increment view count
     await db["family_links"].update_one({"token": token}, {"$inc": {"view_count": 1}, "$set": {"last_viewed": datetime.now(timezone.utc).isoformat()}})
-
-    # Fetch latest vitals
     vitals = None
     heart_rate = None
     baseline = None

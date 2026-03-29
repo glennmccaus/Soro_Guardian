@@ -57,7 +57,7 @@ import CarCrashDetection from './pages/CarCrashDetection';
 import CardWallet from './pages/CardWallet';
 import CarersDashboard from './pages/CarersDashboard';
 import FamilyShareManager from './pages/FamilyShareManager';
-import CarerView from './pages/CarerView';
+// CarerView and EmergencyQRPage use special no-layout routes in App.js
 import DriftMinterDashboard from './pages/DriftMinterDashboard';
 import ErrorLogViewer from './pages/ErrorLogViewer';
 import ScannerTriageQueue from './pages/ScannerTriageQueue';
@@ -136,7 +136,6 @@ export const PAGES = {
     "CarersDashboard": CarersDashboard,
     "DriftMinterDashboard": DriftMinterDashboard,
     "FamilyShareManager": FamilyShareManager,
-    "CarerView": CarerView,
     "ErrorLogViewer": ErrorLogViewer,
     "ScannerTriageQueue": ScannerTriageQueue,
     "ChainOfCustody": ChainOfCustody,

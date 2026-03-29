@@ -121,6 +121,15 @@ export default function CarerView() {
         </div>
       </div>
 
+      {/* EMERGENCY OVERRIDE — vitals off, message shown */}
+      {data?.emergency_active && (
+        <div style={{ borderRadius: 16, padding: 20, marginBottom: 24, background: 'rgba(220,38,38,0.1)', border: '2px solid rgba(220,38,38,0.4)', textAlign: 'center' }}>
+          <div style={{ fontSize: '3rem', marginBottom: 12 }}>🆘</div>
+          <p style={{ color: 'rgb(252,165,165)', fontWeight: 700, fontSize: '1.1rem', marginBottom: 8 }}>SORO has been in touch</p>
+          <p style={{ color: 'rgba(255,255,255,0.7)', lineHeight: 1.6, margin: 0 }}>{data.emergency_message}</p>
+        </div>
+      )}
+
       {/* THE HEARTBEAT */}
       {data?.share_heartbeat && (
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 28 }}>
