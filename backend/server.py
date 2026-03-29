@@ -1215,6 +1215,8 @@ async def get_hospital_admission_pdf(token: str):
                     headers={"Content-Disposition": f'inline; filename="SORO_Admission_{safe_name}_{ts}.pdf"'})
 
 
+@api_router.post("/emergency-qr/deactivate")
+async def deactivate_emergency_qr():
     """Admin or telehealth deactivates the emergency — clears QR and restores family sharing."""
     now = datetime.now(timezone.utc).isoformat()
     await db["emergency_qr"].update_many({"active": True}, {"$set": {"active": False, "deactivated_at": now}})
