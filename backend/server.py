@@ -769,6 +769,167 @@ async def get_status():
     return docs
 
 # ─────────────────────────────────────────────────────────────────────────────
+# FAMILY / CARER ACCESS
+# Glenn generates a share link. Chosen people get a read-only live view
+# including the heartbeat display, status, and baseline comparison.
+# ─────────────────────────────────────────────────────────────────────────────
+import secrets
+
+class FamilyLinkCreate(BaseModel):
+    label: str                          # "Emma's view", "Ambulance QR backup"
+    share_vitals: bool = True           # show vitals
+    share_heartbeat: bool = True        # show heartbeat animation
+    share_medications: bool = False     # show medications (default off)
+    share_contacts: bool = False        # show emergency contacts (default off)
+    share_baseline: bool = True         # show baseline comparison
+    expires_days: Optional[int] = None  # None = never expires
+
+@api_router.post("/family/links")
+async def create_family_link(req: FamilyLinkCreate):
+    """Glenn creates a share link for a carer or family member."""
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    expires_at = None
+    if req.expires_days:
+        from datetime import timedelta
+        expires_at = (now + timedelta(days=req.expires_days)).isoformat()
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "token": token,
+        "label": req.label,
+        "share_vitals": req.share_vitals,
+        "share_heartbeat": req.share_heartbeat,
+        "share_medications": req.share_medications,
+        "share_contacts": req.share_contacts,
+        "share_baseline": req.share_baseline,
+        "expires_at": expires_at,
+        "created_at": now.isoformat(),
+        "view_count": 0,
+        "active": True,
+    }
+    await db["family_links"].insert_one({**doc})
+    doc.pop("_id", None)
+    return doc
+
+@api_router.get("/family/links")
+async def list_family_links():
+    """Glenn sees all active share links."""
+    docs = await db["family_links"].find({"active": True}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    return docs
+
+@api_router.delete("/family/links/{link_id}")
+async def revoke_family_link(link_id: str):
+    """Glenn revokes a share link."""
+    await db["family_links"].update_one({"id": link_id}, {"$set": {"active": False, "revoked_at": datetime.now(timezone.utc).isoformat()}})
+    return {"revoked": True}
+
+@api_router.get("/family/view/{token}")
+async def family_view(token: str):
+    """
+    The carer/family member's endpoint. No login required — just the token.
+    Returns: status, latest vitals (if shared), heartbeat BPM, medications (if shared).
+    """
+    link = await db["family_links"].find_one({"token": token, "active": True}, {"_id": 0})
+    if not link:
+        raise HTTPException(status_code=404, detail="Link not found or has been revoked")
+
+    # Check expiry
+    if link.get("expires_at"):
+        now = datetime.now(timezone.utc)
+        expires = datetime.fromisoformat(link["expires_at"].replace("Z", "+00:00"))
+        if now > expires:
+            raise HTTPException(status_code=410, detail="This link has expired")
+
+    # Increment view count
+    await db["family_links"].update_one({"token": token}, {"$inc": {"view_count": 1}, "$set": {"last_viewed": datetime.now(timezone.utc).isoformat()}})
+
+    # Fetch latest vitals
+    vitals = None
+    heart_rate = None
+    baseline = None
+    vitals_history = []
+
+    if link.get("share_vitals") or link.get("share_heartbeat") or link.get("share_baseline"):
+        latest_vital = await db["VitalSign"].find_one({}, {"_id": 0}, sort=[("recorded_at", -1)])
+        if latest_vital:
+            vitals = latest_vital
+            heart_rate = latest_vital.get("heart_rate") or latest_vital.get("pulse_rate")
+
+        # Last 24 readings for trend
+        vitals_history = await db["VitalSign"].find({}, {"_id": 0}).sort("recorded_at", -1).to_list(24)
+
+    # Fetch baseline (personal normal ranges)
+    if link.get("share_baseline"):
+        profile_doc = await db["MedicalProfile"].find_one({}, {"_id": 0})
+        if profile_doc:
+            baseline = {
+                "normal_hr_min": profile_doc.get("normal_hr_min"),
+                "normal_hr_max": profile_doc.get("normal_hr_max"),
+                "normal_bp_systolic": profile_doc.get("normal_bp_systolic"),
+                "normal_bp_diastolic": profile_doc.get("normal_bp_diastolic"),
+                "normal_spo2": profile_doc.get("normal_spo2"),
+                "conditions": profile_doc.get("medical_conditions", []),
+                "devices": profile_doc.get("implanted_devices", []),
+                "full_name": profile_doc.get("full_name", ""),
+            }
+
+    # Determine overall status
+    status = _calculate_status(heart_rate, baseline)
+
+    # Build medications list (only critical/current)
+    medications = []
+    if link.get("share_medications"):
+        meds = await db["Medication"].find({"is_active": True}, {"_id": 0}).to_list(50)
+        medications = [{"name": m.get("name"), "dosage": m.get("dosage"), "frequency": m.get("frequency")} for m in meds]
+
+    # Emergency contacts
+    contacts = []
+    if link.get("share_contacts"):
+        contacts_docs = await db["EmergencyContact"].find({}, {"_id": 0}).to_list(5)
+        contacts = [{"name": c.get("name"), "relationship": c.get("relationship"), "phone": c.get("phone_number")} for c in contacts_docs]
+
+    return {
+        "label": link.get("label"),
+        "status": status,
+        "heart_rate": heart_rate,
+        "vitals": vitals if link.get("share_vitals") else None,
+        "vitals_history": vitals_history if link.get("share_vitals") else [],
+        "baseline": baseline if link.get("share_baseline") else None,
+        "medications": medications,
+        "contacts": contacts,
+        "share_heartbeat": link.get("share_heartbeat", True),
+        "last_updated": vitals.get("recorded_at") if vitals else None,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+def _calculate_status(heart_rate, baseline):
+    """Determine green/yellow/red status based on current HR vs baseline."""
+    if not heart_rate:
+        return {"level": "unknown", "message": "Waiting for data", "color": "gray"}
+
+    hr = int(heart_rate)
+
+    if baseline and baseline.get("normal_hr_min") and baseline.get("normal_hr_max"):
+        normal_min = int(baseline["normal_hr_min"])
+        normal_max = int(baseline["normal_hr_max"])
+        if normal_min <= hr <= normal_max:
+            return {"level": "green", "message": "Heart rate in normal range", "color": "green"}
+        elif hr < normal_min - 20 or hr > normal_max + 40:
+            return {"level": "red", "message": f"Heart rate significantly outside normal ({hr} BPM)", "color": "red"}
+        else:
+            return {"level": "yellow", "message": f"Heart rate outside normal range ({hr} BPM)", "color": "yellow"}
+
+    # No baseline — use general thresholds
+    if 50 <= hr <= 110:
+        return {"level": "green", "message": "Heart rate in normal range", "color": "green"}
+    elif hr > 150 or hr < 40:
+        return {"level": "red", "message": f"Heart rate significantly elevated ({hr} BPM)", "color": "red"}
+    else:
+        return {"level": "yellow", "message": f"Heart rate elevated ({hr} BPM)", "color": "yellow"}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 app.include_router(api_router)
 
 app.add_middleware(
