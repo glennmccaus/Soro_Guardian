@@ -3,12 +3,12 @@ import { base44 } from '@/api/base44Client';
 import { FlaskConical, Upload, CheckCircle2, XCircle, Clock, Send, Copy, Check, RefreshCw, AlertTriangle, Zap, Archive, RotateCcw, ChevronRight, FileCode, Eye, Loader2, Plus, Trash2, Timer, TimerOff } from 'lucide-react';
 
 const STAGES = [
-  { key: 'inspection',         label: '1. Inspection',       color: 'rgb(167,139,250)' },
-  { key: 'proposal_pending',   label: '2. Proposal',         color: 'rgb(251,191,36)' },
-  { key: 'proposal_approved',  label: '3. Approved →',       color: 'rgb(34,197,94)' },
-  { key: 'sandbox',            label: '4. Sandbox',          color: 'rgb(59,130,246)' },
-  { key: 'review_pending',     label: '5. Your Review',      color: 'rgb(251,146,60)' },
-  { key: 'snapshot_taken',     label: '6. Snapshot ✓',       color: 'rgb(34,197,94)' },
+  { key: 'inspection',         label: '1. Poohbah Reads',    color: 'rgb(167,139,250)' },
+  { key: 'proposal_pending',   label: '2. Poohbah Reports',  color: 'rgb(251,191,36)' },
+  { key: 'proposal_approved',  label: '3. Glenn Approves',   color: 'rgb(34,197,94)' },
+  { key: 'sandbox',            label: '4. Sandbox & Test',   color: 'rgb(59,130,246)' },
+  { key: 'review_pending',     label: '5. Glenn Reviews',    color: 'rgb(251,146,60)' },
+  { key: 'snapshot_taken',     label: '6. Snapshot Taken',   color: 'rgb(34,197,94)' },
   { key: 'deployed',           label: '7. Deployed ✓',       color: 'rgb(212,175,55)' },
 ];
 
@@ -388,7 +388,20 @@ export default function PoohbahWorkshop() {
   };
 
   const askPoohbahToPropose = async () => {
-    await sendToPoohbah(`Based on your inspection findings, please now write your formal PROPOSAL. For each issue you found, state:\n1. What the problem is\n2. Exactly what you propose to fix/improve\n3. Why this is the right approach\n4. Any risks\n\nNumber each proposal clearly. I will review this and either approve or reject before you touch anything.`);
+    await sendToPoohbah(`Based on your inspection, please now write your PLAIN LANGUAGE REPORT for Glenn.
+
+Glenn cannot code — speak to him as an intelligent person who deserves a full explanation, not as a developer.
+
+For each finding, clearly state:
+1. WHAT is wrong or what could be better — in plain English
+2. WHY it matters — what is it breaking, slowing down, or putting at risk for the app or for patients
+3. HOW you propose to fix it — describe it clearly without jargon
+4. WHAT BENEFIT it will bring — how will the app or Glenn's patients be better off
+
+Number each finding. Be thorough. Be honest. End with:
+"Glenn — do you approve me to proceed to sandbox and build these fixes?"
+
+Do NOT fix anything yet. Wait for Glenn's explicit approval.`);
     await updateSession({ stage: 'proposal_pending' });
   };
 
@@ -400,23 +413,51 @@ export default function PoohbahWorkshop() {
       admin_approval_1: true,
       admin_approval_1_notes: approval1Notes
     });
-    await sendToPoohbah(`✅ APPROVED. I've reviewed your proposal and I approve you to proceed to your sandbox.\n\nMy notes: ${approval1Notes || 'Proceed as proposed.'}\n\nPlease now go into sandbox mode: write the fixed/improved code, explain every change you made, and then run through your tests. Show me the full before/after. Do NOT deploy yet.`);
+    await sendToPoohbah(`✅ APPROVED — Glenn has given first approval. You may now enter sandbox mode.
+
+Glenn's notes: ${approval1Notes || 'Proceed exactly as proposed.'}
+
+Instructions for sandbox:
+- Write every complete fixed file — no partial snippets, no pseudocode
+- Test everything. Try to break it deliberately.
+- Document every single change: what changed, why, and what it now does differently
+- Prepare a before/after comparison Glenn can read
+- When done, come back and report. Do NOT deploy until Glenn gives final approval.`);
     await updateSession({ stage: 'sandbox' });
   };
 
   const rejectProposal = async () => {
     await updateSession({ stage: 'rejected', admin_approval_1: false, admin_approval_1_notes: approval1Notes });
-    await sendToPoohbah(`❌ REJECTED. Your proposal is not approved at this time.\n\nMy reasoning: ${approval1Notes || 'Changes are not needed right now.'}\n\nPlease acknowledge and stand by.`);
+    await sendToPoohbah(`❌ NOT APPROVED. Glenn has reviewed your report and is not approving this at this time.
+
+Glenn's reasoning: ${approval1Notes || 'Changes are not needed right now.'}
+
+Please acknowledge, stand down, and await further instructions.`);
   };
 
   const askPoohbahToShowSandboxResult = async () => {
-    await sendToPoohbah(`Please present your complete sandbox result now:\n1. Show ALL the changes you made (exact code, before vs after)\n2. Explain what each change does in plain English\n3. Show your test results\n4. Confirm you are ready for my review before deployment\n\nI may also run this past another AI before approving.`);
+    await sendToPoohbah(`Poohbah — please present your complete sandbox results to Glenn now.
+
+Remember: Glenn cannot code. Explain everything in plain language.
+
+Your report must include:
+1. Every change you made — described in plain English
+2. A clear before/after for each change
+3. Your test results — what you tested, what happened, did anything break
+4. If anything is complex or technical, say so explicitly and recommend Glenn checks with another developer or AI
+5. Confirm you are ready for Glenn's final review
+
+End with: "Glenn — I am ready for your final approval to deploy with a timestamp. If you want a second opinion on anything, please get it before we proceed."
+
+Do NOT deploy until Glenn gives final approval.`);
     await updateSession({ stage: 'review_pending' });
   };
 
   const approveForDeployment = async () => {
-    const snapshotId = `SNAP-${Date.now()}`;
-    const snapshotTs = new Date().toISOString();
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const deployId = `DEPLOY-${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const snapshotTs = now.toISOString();
     const sandboxOutput = chatHistory.filter(m => m.role === 'assistant').slice(-1)[0]?.content || '';
     await updateSession({
       stage: 'snapshot_taken',
@@ -424,17 +465,34 @@ export default function PoohbahWorkshop() {
       admin_approval_2: true,
       admin_approval_2_notes: approval2Notes,
       external_ai_check: externalAiCheck,
-      snapshot_id: snapshotId,
+      snapshot_id: deployId,
       snapshot_timestamp: snapshotTs,
-      snapshot_content: fileContent // Save original file as revert point
+      snapshot_content: fileContent
     });
-    await sendToPoohbah(`✅ FINAL APPROVAL GRANTED.\n\nSnapshot ID: ${snapshotId}\nSnapshot taken at: ${snapshotTs}\n\nExternal AI check notes: ${externalAiCheck || 'None provided.'}\nMy notes: ${approval2Notes || 'Proceed.'}\n\nYou are now cleared to DEPLOY. Please confirm deployment is complete and summarise exactly what was changed.`);
+    await sendToPoohbah(`✅ FINAL APPROVAL GRANTED by Glenn.
+
+DEPLOYMENT TIMESTAMP: ${deployId}
+Deployed at: ${now.toLocaleString()}
+
+${externalAiCheck ? `External AI/Human review notes: ${externalAiCheck}` : ''}
+Glenn's final notes: ${approval2Notes || 'Proceed as presented.'}
+
+You are now cleared to deploy. This timestamp — ${deployId} — is the rollback anchor. If anything breaks, Glenn will say "revert to ${deployId}" and you will immediately restore the pre-deployment state.
+
+Please:
+1. Confirm deployment is complete
+2. List exactly what was changed and where
+3. Confirm you are monitoring for any unexpected side effects`);
     await updateSession({ stage: 'deployed', deployed_at: snapshotTs });
   };
 
   const rejectSandbox = async () => {
     await updateSession({ stage: 'rejected', admin_approval_2: false, admin_approval_2_notes: approval2Notes });
-    await sendToPoohbah(`❌ SANDBOX REJECTED. Your proposed changes are not approved for deployment.\n\nReason: ${approval2Notes || 'Not satisfied with the result.'}\n\nPlease acknowledge.`);
+    await sendToPoohbah(`❌ FINAL APPROVAL DENIED. Glenn has not approved this for deployment.
+
+Reason: ${approval2Notes || 'Not satisfied with the result — further work needed.'}
+
+Stand down. Do not deploy. Await Glenn's instructions on how to proceed.`);
   };
 
   const revertSession = async () => {
@@ -442,9 +500,15 @@ export default function PoohbahWorkshop() {
       alert('No snapshot content saved for this session — cannot revert.');
       return;
     }
-    if (!confirm('Are you sure you want to revert? This will mark this session as reverted and instruct Poohbah to roll back.')) return;
+    if (!confirm('Trigger a revert? This will instruct Poohbah to roll back all changes from this session.')) return;
     await updateSession({ reverted: true, reverted_at: new Date().toISOString() });
-    await sendToPoohbah(`🔴 REVERT REQUESTED. The admin has triggered a revert for session: ${selected.snapshot_id}\nSnapshot timestamp: ${selected.snapshot_timestamp}\n\nPlease immediately roll back ALL changes made in this session. Confirm when done.`);
+    await sendToPoohbah(`🔴 REVERT TRIGGERED by Glenn.
+
+Session: ${selected.session_title}
+Deployment ID: ${selected.snapshot_id}
+Originally deployed at: ${selected.snapshot_timestamp}
+
+Glenn is reverting this deployment. Roll back ALL changes made in this session immediately. Restore every file to its pre-deployment state. Confirm when complete and list exactly what was restored.`);
   };
 
   if (loading) return (
@@ -544,8 +608,8 @@ export default function PoohbahWorkshop() {
             <StageBar current={selected.stage} />
 
             {/* STAGE: INSPECTION */}
-            <Section title="📂 Step 1 — File Inspection" color="rgb(167,139,250)">
-              <p className="text-xs text-gray-400 mb-3">Upload any file (JS, JSX, JSON, txt, image). Poohbah will read it fully and report all errors and improvement opportunities.</p>
+            <Section title="📂 Step 1 — Poohbah Reads the File" color="rgb(167,139,250)">
+              <p className="text-xs text-gray-400 mb-3">Upload any file — code, config, agent persona, system file. Poohbah will read it completely and report everything he finds wrong or improvable. He will NOT fix anything yet — he only reads and reports.</p>
               <div className="flex gap-2 mb-3">
                 <input ref={fileRef} type="file" className="hidden" onChange={handleFileUpload} accept=".js,.jsx,.json,.ts,.tsx,.css,.txt,.md,.csv,.png,.jpg,.jpeg,.pdf" />
                 <button
@@ -591,15 +655,15 @@ export default function PoohbahWorkshop() {
                   className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-40 mt-2"
                   style={{ background: 'rgba(251,191,36,0.2)', border: '1px solid rgba(251,191,36,0.4)', color: 'rgb(251,191,36)' }}
                 >
-                  <ChevronRight className="w-4 h-4" /> Ask Poohbah to Write Formal Proposal
+                  <ChevronRight className="w-4 h-4" /> Ask Poohbah to Write His Plain-Language Report
                 </button>
               )}
             </Section>
 
             {/* STAGE: PROPOSAL APPROVAL */}
             {['proposal_pending', 'proposal_approved', 'sandbox', 'review_pending', 'snapshot_taken', 'deployed', 'rejected'].includes(selected.stage) && (
-              <Section title="✅ Step 2 — Your Approval (Proposal)" color="rgb(251,191,36)">
-                <p className="text-xs text-gray-400 mb-3">Review Poohbah's proposal in the chat below. Add your notes then Approve or Reject.</p>
+              <Section title="✅ Step 2 — Glenn's First Approval" color="rgb(251,191,36)">
+                <p className="text-xs text-gray-400 mb-3">Poohbah has reported what he found — in plain language. Read his report in the chat below. If you want a second opinion from another AI or developer, do that now. When you are ready, Approve or Reject.</p>
                 {selected.admin_approval_1 ? (
                   <div className="flex items-center gap-2 text-sm text-green-400 mb-2"><CheckCircle2 className="w-4 h-4" /> Proposal Approved</div>
                 ) : selected.stage === 'rejected' ? (
@@ -628,11 +692,11 @@ export default function PoohbahWorkshop() {
 
             {/* STAGE: SANDBOX */}
             {['sandbox', 'review_pending', 'snapshot_taken', 'deployed'].includes(selected.stage) && (
-              <Section title="🔬 Step 3 — Sandbox" color="rgb(59,130,246)">
-                <p className="text-xs text-gray-400 mb-3">Poohbah is building and testing in the sandbox. When ready, ask him to present results.</p>
+              <Section title="🔬 Step 3 — Poohbah Builds & Tests in Sandbox" color="rgb(59,130,246)">
+                <p className="text-xs text-gray-400 mb-3">Poohbah is building the fixes and testing them thoroughly. He is NOT touching anything live. When he is ready, ask him to present his results in plain language.</p>
                 {selected.stage === 'sandbox' && (
                   <button onClick={askPoohbahToShowSandboxResult} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold" style={{ background: 'rgba(251,146,60,0.2)', border: '1px solid rgba(251,146,60,0.4)', color: 'rgb(251,146,60)' }}>
-                    <Eye className="w-4 h-4" /> Ask Poohbah to Present Sandbox Result
+                    <Eye className="w-4 h-4" /> Ask Poohbah to Present His Results
                   </button>
                 )}
                 {selected.sandbox_output && (
@@ -648,31 +712,31 @@ export default function PoohbahWorkshop() {
 
             {/* STAGE: REVIEW + EXTERNAL AI CHECK */}
             {['review_pending', 'snapshot_taken', 'deployed'].includes(selected.stage) && (
-              <Section title="🔍 Step 4 — Your Review + External AI Check" color="rgb(251,146,60)">
-                <p className="text-xs text-gray-400 mb-3">Review Poohbah's sandbox result. Optionally paste what another AI said about it. Then approve or reject.</p>
+              <Section title="🔍 Step 4 — Glenn's Final Review + Optional Second Opinion" color="rgb(251,146,60)">
+                <p className="text-xs text-gray-400 mb-3">Poohbah has presented his results. Read everything carefully. If it feels technical or uncertain, paste the output into another AI (ChatGPT, Claude) or ask a developer to review it. Only approve when you are satisfied.</p>
                 <div className="mb-3">
-                  <label className="text-xs text-gray-400 block mb-1">External AI check notes (paste ChatGPT / Claude feedback here):</label>
+                  <label className="text-xs text-gray-400 block mb-1">Second opinion notes — paste feedback from another AI or developer here (optional but recommended for complex changes):</label>
                   <Textarea
                     value={externalAiCheck}
                     onChange={e => setExternalAiCheck(e.target.value)}
-                    placeholder="Paste feedback from another AI here..."
+                    placeholder="Paste feedback from ChatGPT, Claude, or a developer here..."
                     rows={3}
                   />
                 </div>
                 {selected.admin_approval_2 ? (
-                  <div className="flex items-center gap-2 text-sm text-green-400"><CheckCircle2 className="w-4 h-4" /> Final approval granted — snapshot taken</div>
+                  <div className="flex items-center gap-2 text-sm text-green-400"><CheckCircle2 className="w-4 h-4" /> Final approval granted — deployment timestamped</div>
                 ) : (
                   <>
                     <div className="mb-3">
-                      <label className="text-xs text-gray-400 block mb-1">Your deployment notes:</label>
-                      <Textarea value={approval2Notes} onChange={e => setApproval2Notes(e.target.value)} placeholder="Final notes before deployment..." rows={2} />
+                      <label className="text-xs text-gray-400 block mb-1">Your final notes before deployment:</label>
+                      <Textarea value={approval2Notes} onChange={e => setApproval2Notes(e.target.value)} placeholder="Any final instructions or notes for the deployment record..." rows={2} />
                     </div>
                     <div className="flex gap-2">
                       <button onClick={approveForDeployment} className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-bold" style={{ background: 'rgba(34,197,94,0.2)', border: '1px solid rgba(34,197,94,0.4)', color: 'rgb(134,239,172)' }}>
-                        <Archive className="w-4 h-4" /> Take Snapshot + Deploy
+                        <Archive className="w-4 h-4" /> Approve — Timestamp & Deploy
                       </button>
                       <button onClick={rejectSandbox} className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-bold" style={{ background: 'rgba(220,38,38,0.15)', border: '1px solid rgba(220,38,38,0.4)', color: 'rgb(252,165,165)' }}>
-                        <XCircle className="w-4 h-4" /> Reject
+                        <XCircle className="w-4 h-4" /> Reject — Send Back
                       </button>
                     </div>
                   </>
@@ -682,10 +746,21 @@ export default function PoohbahWorkshop() {
 
             {/* DEPLOYED */}
             {selected.stage === 'deployed' && (
-              <Section title="🚀 Deployed" color="rgb(212,175,55)">
-                <div className="flex items-center gap-2 text-green-400 mb-2"><Zap className="w-4 h-4" /><span className="font-bold">Deployed at {selected.deployed_at ? new Date(selected.deployed_at).toLocaleString() : 'N/A'}</span></div>
-                <p className="text-xs text-gray-400">Snapshot ID: <span className="text-yellow-400 font-mono">{selected.snapshot_id}</span></p>
-                <p className="text-xs text-gray-500 mt-1">If anything goes wrong, click "Revert" at the top to roll back.</p>
+              <Section title="🚀 Deployed — Timestamped & Locked" color="rgb(212,175,55)">
+                <div className="flex items-center gap-2 text-green-400 mb-3">
+                  <Zap className="w-4 h-4" />
+                  <span className="font-bold">Deployed at {selected.deployed_at ? new Date(selected.deployed_at).toLocaleString() : 'N/A'}</span>
+                </div>
+                <div className="p-3 rounded-lg mb-3" style={{ background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.3)' }}>
+                  <p className="text-xs text-gray-400 mb-1">Deployment ID (rollback anchor):</p>
+                  <p className="text-yellow-400 font-mono font-bold text-sm">{selected.snapshot_id}</p>
+                  <p className="text-xs text-gray-500 mt-2">To revert: Tell Glenn to click the Revert button above, or say "revert to {selected.snapshot_id}" to Poohbah in chat.</p>
+                </div>
+                {selected.reverted && (
+                  <div className="flex items-center gap-2 text-red-400 text-xs">
+                    <RotateCcw className="w-3.5 h-3.5" /> Reverted at {selected.reverted_at ? new Date(selected.reverted_at).toLocaleString() : 'N/A'}
+                  </div>
+                )}
               </Section>
             )}
 
