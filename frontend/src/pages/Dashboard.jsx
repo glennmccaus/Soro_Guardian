@@ -1,58 +1,69 @@
 import React, { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import {
-  Heart,
-  Shield,
-  AlertTriangle,
-  Pill,
-  Calendar,
-  QrCode,
-  Plus,
-  Activity,
-  Users,
-  Wand2,
-  CreditCard,
-  Upload,
-  Lock,
-  Zap // Added Zap icon
-} from "lucide-react";
-import { format, isAfter, addDays } from "date-fns";
+import { Heart, AlertTriangle, Pill, QrCode, Activity, Users, Lock } from "lucide-react";
+import { isAfter, addDays } from "date-fns";
 
 import EmergencyPanel from "../components/dashboard/EmergencyPanel";
-import VoiceCommandListener from "../components/emergency/VoiceCommandListener";
 import ErrorBoundary from "../components/ErrorBoundary";
 import EmergencyCacheManager from "../components/emergency/EmergencyCacheManager";
 import SoroChat from "../components/dashboard/SoroChat";
-import SoroWatchFace from "../components/dashboard/SoroWatchFace";
 import CollapsibleVitals from "../components/dashboard/CollapsibleVitals";
 import VitalsChart from "../components/dashboard/VitalsChart";
 import NearbyHospitals from "../components/dashboard/NearbyHospitals";
 import PreventativeCare from "../components/dashboard/PreventativeCare";
+import EmergencyBeacon from "../components/emergency/EmergencyBeacon";
 import { useMode } from "@/components/modes/ModeContext";
+
+const API = process.env.REACT_APP_BACKEND_URL;
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { operatingMode, calculateRisk, currentRisk, getDashboard } = useMode();
+  const { operatingMode, calculateRisk, currentRisk } = useMode();
   const [profile, setProfile] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [medications, setMedications] = useState([]);
   const [appointments, setAppointments] = useState([]);
-
   const [vitals, setVitals] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [currentFamilyMemberId, setCurrentFamilyMemberId] = useState(null);
-  const [voiceCommandsActive, setVoiceCommandsActive] = useState(true);
   const [emergencyMode, setEmergencyMode] = useState(false);
+
+  // Emergency Beacon state
+  const [beaconActive, setBeaconActive] = useState(false);
+  const [beaconToken, setBeaconToken] = useState(null);
+  const [beaconUrl, setBeaconUrl] = useState(null);
+  const [currentBpm, setCurrentBpm] = useState(80);
 
   useEffect(() => {
     loadDashboardData();
-  }, []);
+    checkEmergencyStatus();
+    const interval = setInterval(checkEmergencyStatus, 15000);
+    return () => clearInterval(interval);
+  }, []); // eslint-disable-line
+
+  const checkEmergencyStatus = async () => {
+    try {
+      const res = await fetch(`${API}/api/patient/status`);
+      const status = await res.json();
+      if (status.level === 'red' && status.emergency_id) {
+        // Emergency is active — show beacon if not already showing
+        setBeaconActive(true);
+        // Get QR token from the active emergency
+        const qrRes = await fetch(`${API}/api/emergency-qr/${status.emergency_id}`).catch(() => null);
+        // emergency_id is the QR id, not token — fetch from separate endpoint
+        const activeQr = await fetch(`${API}/api/entities/emergency_qr?sort=-created_at&limit=1`).then(r => r.json()).catch(() => []);
+        if (activeQr[0]?.token) {
+          setBeaconToken(activeQr[0].token);
+          setBeaconUrl(`/emergency/${activeQr[0].token}`);
+        }
+      } else {
+        setBeaconActive(false);
+      }
+    } catch (e) { /* silent */ }
+  };
 
   const loadDashboardData = async () => {
     setIsLoading(true);
@@ -157,11 +168,23 @@ IMMEDIATE ACTION REQUIRED
     );
   }
 
+  // Live BPM from latest vital
+  const latestBpm = vitals[0]?.heart_rate ? parseInt(vitals[0].heart_rate) : currentBpm;
+
   return (
     <div className="p-4 pb-8" style={{backgroundColor: 'rgb(10, 14, 39)'}}>
-      {/* Background Protection Systems — silent, no UI on dashboard */}
+      {/* Emergency Beacon — takes over the screen when emergency is active */}
+      {beaconActive && (
+        <EmergencyBeacon
+          qrToken={beaconToken}
+          qrUrl={beaconUrl}
+          bpm={latestBpm}
+          onDismiss={() => setBeaconActive(false)}
+        />
+      )}
+
+      {/* Background Protection Systems */}
       <EmergencyCacheManager />
-      <ErrorBoundary><VoiceCommandListener onEmergencyTriggered={handleVoiceEmergency} isActive={voiceCommandsActive} /></ErrorBoundary>
       
       <div className="max-w-4xl mx-auto space-y-5">
         {/* Mode Indicator */}
@@ -242,16 +265,41 @@ IMMEDIATE ACTION REQUIRED
               key={page}
               onClick={() => navigate(createPageUrl(page))}
               className="flex flex-col items-center justify-center gap-2 rounded-2xl transition-all active:scale-95"
-              style={{
-                height: '80px',
-                background: color,
-                border: `1.5px solid ${border}`,
-              }}
+              style={{ height: '80px', background: color, border: `1.5px solid ${border}` }}
             >
               <Icon className="w-6 h-6" style={{color:'white'}} />
               <span className="text-xs font-medium text-white">{label}</span>
             </button>
           ))}
+        </div>
+
+        {/* Test Emergency Beacon — for setup and testing only */}
+        <div className="rounded-2xl p-4" style={{ background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.2)' }}>
+          <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'rgba(220,38,38,0.6)' }}>
+            Emergency Beacon Test
+          </p>
+          <p className="text-xs mb-3" style={{ color: 'rgba(255,255,255,0.35)' }}>
+            Tests the screen takeover and heartbeat audio. In a real emergency this activates automatically.
+          </p>
+          <button
+            onClick={async () => {
+              // Generate a test QR and show beacon
+              try {
+                const res = await fetch(`${API}/api/emergency-qr/generate`, { method: 'POST' });
+                const qr = await res.json();
+                setBeaconToken(qr.token);
+                setBeaconUrl(`/emergency/${qr.token}`);
+                setBeaconActive(true);
+              } catch (e) {
+                // Show beacon without QR if backend unavailable
+                setBeaconActive(true);
+              }
+            }}
+            className="rounded-xl px-4 py-2 text-sm font-bold"
+            style={{ background: 'rgba(220,38,38,0.15)', border: '1px solid rgba(220,38,38,0.4)', color: 'rgb(252,165,165)' }}
+          >
+            Test Emergency Beacon
+          </button>
         </div>
       </div>
     </div>
