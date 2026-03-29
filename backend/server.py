@@ -1001,7 +1001,175 @@ async def deactivate_emergency_qr():
     await db["emergency_qr"].update_many({"active": True}, {"$set": {"active": False, "deactivated_at": now}})
     await db["family_links"].update_many({"emergency_override": True}, {"$unset": {"emergency_override": 1, "emergency_override_at": 1}})
     await db["ScannerMaybe"].update_many({"adjudication": "pending"}, {"$set": {"adjudication": "resolved_emergency_over", "adjudication_at": now}})
+    await db["emergency_location"].update_many({"emergency_active": True}, {"$set": {"emergency_active": False, "cleared_at": now}})
     return {"deactivated": True}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GPS TRACKING — Emergency location updates
+# Patient's phone sends location during emergency.
+# Family sees the dot moving. Hospital arrival detected automatically.
+# Location sharing stops the moment emergency is over.
+# ─────────────────────────────────────────────────────────────────────────────
+import math
+
+def haversine_distance(lat1, lng1, lat2, lng2):
+    """Distance in metres between two GPS points."""
+    R = 6371000
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lng2 - lng1)
+    a = math.sin(dphi/2)**2 + math.cos(phi1)*math.cos(phi2)*math.sin(dlambda/2)**2
+    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
+
+HOSPITAL_ARRIVAL_RADIUS_M = 300   # within 300m of a hospital = arrived
+HOSPITAL_ARRIVED_DWELL_S  = 180   # must be within radius for 3 minutes
+
+class LocationUpdate(BaseModel):
+    lat: float
+    lng: float
+    accuracy: Optional[float] = None
+    speed: Optional[float] = None      # m/s, None if stationary
+
+@api_router.post("/emergency/location")
+async def update_emergency_location(loc: LocationUpdate):
+    """
+    Patient's device sends GPS location during active emergency.
+    Checks for hospital proximity — triggers arrival message when within 300m for 3 minutes.
+    """
+    active_qr = await db["emergency_qr"].find_one({"active": True}, {"_id": 0})
+    if not active_qr:
+        return {"recorded": False, "reason": "No active emergency"}
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+
+    # Find nearest hospital from our database
+    hospitals = await db["HospitalRecord"].find({}, {"_id": 0}).to_list(200)
+    nearest_hospital = None
+    nearest_dist = float('inf')
+    hospital_name = None
+
+    for h in hospitals:
+        h_lat = h.get("latitude") or h.get("lat")
+        h_lng = h.get("longitude") or h.get("lng")
+        if h_lat and h_lng:
+            dist = haversine_distance(loc.lat, loc.lng, float(h_lat), float(h_lng))
+            if dist < nearest_dist:
+                nearest_dist = dist
+                nearest_hospital = h
+                hospital_name = h.get("name") or h.get("hospital_name", "Hospital")
+
+    within_hospital = nearest_dist < HOSPITAL_ARRIVAL_RADIUS_M
+
+    # Check if we've been within radius long enough → arrived
+    hospital_arrived = False
+    if within_hospital:
+        first_within = await db["emergency_location"].find_one(
+            {"emergency_active": True, "within_hospital_radius": True},
+            {"_id": 0},
+            sort=[("timestamp", 1)]
+        )
+        if first_within:
+            first_dt = datetime.fromisoformat(first_within["timestamp"].replace("Z", "+00:00"))
+            dwell_seconds = (now - first_dt).total_seconds()
+            if dwell_seconds >= HOSPITAL_ARRIVED_DWELL_S:
+                hospital_arrived = True
+
+    location_doc = {
+        "id": str(uuid.uuid4()),
+        "emergency_active": True,
+        "lat": loc.lat,
+        "lng": loc.lng,
+        "accuracy": loc.accuracy,
+        "speed": loc.speed,
+        "timestamp": now_iso,
+        "nearest_hospital": hospital_name,
+        "distance_to_hospital_m": round(nearest_dist) if nearest_dist != float('inf') else None,
+        "within_hospital_radius": within_hospital,
+        "hospital_arrived": hospital_arrived,
+        "hospital_name": hospital_name,
+    }
+
+    if hospital_arrived:
+        location_doc["arrived_at"] = now_iso
+
+    await db["emergency_location"].insert_one({**location_doc})
+
+    # If just arrived — send arrival notification to family, file noteboard entry
+    if hospital_arrived:
+        prev_arrived = await db["emergency_location"].find_one(
+            {"emergency_active": True, "hospital_arrived": True, "arrived_at": {"$ne": now_iso}},
+            {"_id": 0}
+        )
+        if not prev_arrived:
+            # First arrival detection — broadcast to family
+            note = {
+                "id": str(uuid.uuid4()),
+                "agent_name": "soro",
+                "priority": "green",
+                "category": "observation",
+                "title": f"HOSPITAL ARRIVAL — {hospital_name or 'Hospital'}",
+                "explanation": f"Patient has arrived at {hospital_name or 'hospital'}.\n\nFamily notification sent: 'Glenn has made it to {hospital_name or 'the hospital'} now with professionally trained medical staff.'\n\nLocation: {loc.lat:.4f}, {loc.lng:.4f}",
+                "benefit": "Family can now stand down from emergency alert and wait for staff diagnosis.",
+                "status": "new",
+                "created_date": now_iso,
+                "updated_date": now_iso,
+            }
+            await db["agent_notes"].insert_one(note)
+            logger.info(f"HOSPITAL ARRIVAL detected: {hospital_name} dist={nearest_dist:.0f}m")
+
+    return {
+        "recorded": True,
+        "within_hospital": within_hospital,
+        "hospital_arrived": hospital_arrived,
+        "nearest_hospital": hospital_name,
+        "distance_m": round(nearest_dist) if nearest_dist != float('inf') else None,
+    }
+
+@api_router.get("/emergency/location/current")
+async def get_current_location():
+    """Get the most recent emergency location — used by family view."""
+    doc = await db["emergency_location"].find_one(
+        {"emergency_active": True}, {"_id": 0}, sort=[("timestamp", -1)]
+    )
+    return doc or {}
+
+@api_router.post("/emergency/hospital-arrival")
+async def manual_hospital_arrival(request: Request):
+    """Manually confirm hospital arrival — can be triggered by paramedic, telehealth, or the app."""
+    data = await request.json()
+    hospital_name = data.get("hospital_name", "the hospital")
+    lat = data.get("lat")
+    lng = data.get("lng")
+    now = datetime.now(timezone.utc).isoformat()
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "emergency_active": True,
+        "lat": lat, "lng": lng,
+        "timestamp": now,
+        "hospital_arrived": True,
+        "hospital_name": hospital_name,
+        "arrived_at": now,
+        "manual_confirmation": True,
+    }
+    await db["emergency_location"].insert_one({**doc})
+
+    note = {
+        "id": str(uuid.uuid4()),
+        "agent_name": "soro",
+        "priority": "green",
+        "category": "observation",
+        "title": f"Hospital arrival confirmed — {hospital_name}",
+        "explanation": f"Arrival at {hospital_name} manually confirmed.\nFamily notification active.",
+        "benefit": "Family standing down from emergency alert.",
+        "status": "new",
+        "created_date": now,
+        "updated_date": now,
+    }
+    await db["agent_notes"].insert_one(note)
+    return {"confirmed": True, "hospital_name": hospital_name}
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LEGACY STATUS
@@ -1095,19 +1263,45 @@ async def family_view(token: str):
             emergency_active = False
 
     if emergency_active:
+        # Check if patient has already arrived at hospital
+        location_state = await db["emergency_location"].find_one(
+            {"emergency_active": True}, {"_id": 0}, sort=[("timestamp", -1)]
+        )
+        hospital_arrived = location_state.get("hospital_arrived", False) if location_state else False
+        lat = location_state.get("lat") if location_state else None
+        lng = location_state.get("lng") if location_state else None
+        nearest_hospital = location_state.get("nearest_hospital") if location_state else None
+        distance_m = location_state.get("distance_to_hospital_m") if location_state else None
+
+        if hospital_arrived:
+            hospital_name = location_state.get("hospital_name", "the hospital") if location_state else "the hospital"
+            arrival_time = location_state.get("arrived_at") if location_state else None
+            return {
+                "label": link.get("label"),
+                "status": {"level": "hospital", "message": "Arrived at hospital", "color": "blue"},
+                "heart_rate": None, "vitals": None, "vitals_history": [],
+                "baseline": None, "medications": [], "contacts": [],
+                "share_heartbeat": False,
+                "emergency_active": True,
+                "hospital_arrived": True,
+                "hospital_name": hospital_name,
+                "arrival_time": arrival_time,
+                "emergency_message": f"Glenn has made it to {hospital_name} now with professionally trained medical staff. Give some time for staff to diagnose before calling.\n\n— SORO Guardian",
+                "location": {"lat": lat, "lng": lng} if lat and lng else None,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            }
+
         return {
             "label": link.get("label"),
-            "status": {"level": "red", "message": "Something is happening. SORO has been in touch.", "color": "red"},
-            "heart_rate": None,
-            "vitals": None,
-            "vitals_history": [],
-            "baseline": None,
-            "medications": [],
-            "contacts": [],
+            "status": {"level": "red", "message": "Something is happening — being cared for", "color": "red"},
+            "heart_rate": None, "vitals": None, "vitals_history": [],
+            "baseline": None, "medications": [], "contacts": [],
             "share_heartbeat": False,
             "emergency_active": True,
-            "emergency_message": "SORO has already been in touch. Please keep your phone on. Your loved one is being cared for.",
-            "last_updated": datetime.now(timezone.utc).isoformat(),
+            "hospital_arrived": False,
+            "emergency_message": "SORO has been in touch. Please keep your phone on. Your loved one is being cared for.",
+            "location": {"lat": lat, "lng": lng, "nearest_hospital": nearest_hospital, "distance_m": distance_m} if lat and lng else None,
+            "last_updated": location_state.get("timestamp") if location_state else None,
             "checked_at": datetime.now(timezone.utc).isoformat(),
         }
 

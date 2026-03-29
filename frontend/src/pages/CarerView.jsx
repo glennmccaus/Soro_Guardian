@@ -67,6 +67,8 @@ export default function CarerView() {
     green:   { bg: 'rgba(34,197,94,0.08)',  border: 'rgba(34,197,94,0.3)',  text: 'rgb(134,239,172)', headline: 'Everything looks fine' },
     yellow:  { bg: 'rgba(234,179,8,0.1)',   border: 'rgba(234,179,8,0.35)', text: 'rgb(253,224,71)',  headline: 'Something to keep an eye on' },
     red:     { bg: 'rgba(220,38,38,0.12)',  border: 'rgba(220,38,38,0.45)', text: 'rgb(252,165,165)', headline: 'Something is happening' },
+    blue:    { bg: 'rgba(37,99,235,0.1)',   border: 'rgba(37,99,235,0.35)', text: 'rgb(147,197,253)', headline: 'At the hospital' },
+    hospital:{ bg: 'rgba(37,99,235,0.1)',   border: 'rgba(37,99,235,0.35)', text: 'rgb(147,197,253)', headline: 'At the hospital' },
     gray:    { bg: 'rgba(100,116,139,0.1)', border: 'rgba(100,116,139,0.3)',text: 'rgb(148,163,184)', headline: 'Waiting for data' },
   }[statusColor] || {};
 
@@ -122,11 +124,69 @@ export default function CarerView() {
       </div>
 
       {/* EMERGENCY OVERRIDE — vitals off, message shown */}
-      {data?.emergency_active && (
-        <div style={{ borderRadius: 16, padding: 20, marginBottom: 24, background: 'rgba(220,38,38,0.1)', border: '2px solid rgba(220,38,38,0.4)', textAlign: 'center' }}>
-          <div style={{ fontSize: '3rem', marginBottom: 12 }}>🆘</div>
-          <p style={{ color: 'rgb(252,165,165)', fontWeight: 700, fontSize: '1.1rem', marginBottom: 8 }}>SORO has been in touch</p>
-          <p style={{ color: 'rgba(255,255,255,0.7)', lineHeight: 1.6, margin: 0 }}>{data.emergency_message}</p>
+      {data?.emergency_active && !data?.hospital_arrived && (
+        <div style={{ borderRadius: 16, overflow: 'hidden', marginBottom: 24 }}>
+          {/* Emergency state */}
+          <div style={{ padding: 20, background: 'rgba(220,38,38,0.1)', border: '2px solid rgba(220,38,38,0.4)', borderRadius: 16, textAlign: 'center', marginBottom: 12 }}>
+            <div style={{ fontSize: '3rem', marginBottom: 12 }}>🚑</div>
+            <p style={{ color: 'rgb(252,165,165)', fontWeight: 700, fontSize: '1.1rem', marginBottom: 8 }}>SORO has been in touch</p>
+            <p style={{ color: 'rgba(255,255,255,0.7)', lineHeight: 1.6, margin: 0 }}>{data.emergency_message}</p>
+          </div>
+
+          {/* GPS location — moving dot */}
+          {data?.location?.lat && data?.location?.lng && (
+            <div style={{ borderRadius: 14, padding: 16, background: 'rgba(37,99,235,0.1)', border: '1.5px solid rgba(37,99,235,0.3)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'rgb(96,165,250)', boxShadow: '0 0 8px rgba(96,165,250,0.8)', animation: 'sos-pulse 2s infinite' }} />
+                <span style={{ color: 'rgb(147,197,253)', fontWeight: 700, fontSize: '0.85rem' }}>
+                  {data.location.nearest_hospital
+                    ? `Heading toward ${data.location.nearest_hospital}${data.location.distance_m ? ` — ${(data.location.distance_m / 1000).toFixed(1)}km away` : ''}`
+                    : 'Location being tracked'}
+                </span>
+              </div>
+              <a
+                href={`https://www.google.com/maps?q=${data.location.lat},${data.location.lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ display: 'block', width: '100%', padding: '10px 0', borderRadius: 10, background: 'rgba(37,99,235,0.2)', border: '1px solid rgba(37,99,235,0.4)', color: 'rgb(147,197,253)', fontWeight: 700, fontSize: '0.9rem', textAlign: 'center', textDecoration: 'none' }}
+              >
+                📍 See Current Location on Map
+              </a>
+              {data.last_updated && (
+                <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.72rem', marginTop: 6, textAlign: 'center' }}>
+                  Last updated {new Date(data.last_updated).toLocaleTimeString()}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* HOSPITAL ARRIVAL — the message that lets family breathe */}
+      {data?.hospital_arrived && (
+        <div style={{ borderRadius: 16, padding: 24, marginBottom: 24, background: 'rgba(37,99,235,0.1)', border: '2px solid rgba(37,99,235,0.4)', textAlign: 'center' }}>
+          <div style={{ fontSize: '3.5rem', marginBottom: 12 }}>🏥</div>
+          <p style={{ color: 'rgb(147,197,253)', fontWeight: 900, fontSize: '1.3rem', marginBottom: 12, lineHeight: 1.3 }}>
+            {data.hospital_name ? `At ${data.hospital_name}` : 'At Hospital'}
+          </p>
+          <p style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 1.8, fontSize: '1.05rem', margin: '0 0 16px', whiteSpace: 'pre-line' }}>
+            {data.emergency_message}
+          </p>
+          {data.arrival_time && (
+            <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: '0.78rem' }}>
+              Arrived {new Date(data.arrival_time).toLocaleTimeString()}
+            </p>
+          )}
+          {data?.location?.lat && data?.location?.lng && (
+            <a
+              href={`https://www.google.com/maps?q=${data.location.lat},${data.location.lng}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ display: 'inline-block', marginTop: 12, padding: '8px 18px', borderRadius: 10, background: 'rgba(37,99,235,0.2)', border: '1px solid rgba(37,99,235,0.4)', color: 'rgb(147,197,253)', textDecoration: 'none', fontSize: '0.85rem', fontWeight: 600 }}
+            >
+              📍 View on Map
+            </a>
+          )}
         </div>
       )}
 
