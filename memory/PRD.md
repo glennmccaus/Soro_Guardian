@@ -23,9 +23,11 @@ SORO Guardian is a comprehensive health companion app for people living with ser
 - Email/SMS integration stubs (logged only)
 - PoohbahWorkshop sessions — create, manage, 7-stage workflow with timestamps
 - Poohbah updated with proactive idle scanning + plain-language reporting workflow
-- **Agent Noteboard** — all agents write concerns/improvements with red/yellow/green priority
-- Notification badge in sidebar shows unread note count (pulses red when urgent)
-- Auto-parsing of [[NOTE:priority:category:title]] blocks from agent responses
+- **Anti-Drift System** — each agent has built-in self-monitoring + a dedicated Anti-Drift Nano AI watching independently
+- Nano scores every response 0-10: score 4-6 = alert sent; score 7-10 = automatic revert to last checkpoint
+- Only each agent's own nano has revert authority over that agent — no other agent can touch it
+- Conversation checkpoints saved after every clean response (score < 4)
+- All drift events filed to Agent Noteboard automatically (red/yellow)
 - Dashboard loading correctly
 - All 50+ pages navigable
 

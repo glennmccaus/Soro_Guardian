@@ -9,6 +9,7 @@ from pydantic import BaseModel
 import os
 import uuid
 import logging
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -28,6 +29,11 @@ logger = logging.getLogger(__name__)
 # ── LLM ───────────────────────────────────────────────────────────────────────
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+
+# ── Anti-Drift System ──────────────────────────────────────────────────────────
+from drift_system import (
+    run_drift_check, get_self_monitoring_addendum, AGENT_CHEAT_SHEETS
+)
 
 # ── Agent personas ─────────────────────────────────────────────────────────────
 AGENT_PERSONAS = {
@@ -439,7 +445,9 @@ async def add_message(conv_id: str, req: AddMessageRequest):
     }
 
     agent_name = conv.get("agent_name", "soro")
-    system_prompt = AGENT_PERSONAS.get(agent_name, AGENT_PERSONAS["soro"])
+    # Build system prompt with self-monitoring addendum injected
+    base_prompt = AGENT_PERSONAS.get(agent_name, AGENT_PERSONAS["soro"])
+    system_prompt = base_prompt + get_self_monitoring_addendum(agent_name)
 
     # Build history context
     messages = conv.get("messages", [])
@@ -466,6 +474,9 @@ async def add_message(conv_id: str, req: AddMessageRequest):
 
         # Auto-parse any [[NOTE:...]] blocks the agent included
         await _parse_and_save_agent_notes(agent_name, llm_response)
+
+        # Fire Anti-Drift Nano check asynchronously — doesn't block the response
+        asyncio.create_task(run_drift_check(db, agent_name, conv_id, llm_response, messages + [user_msg, ai_msg]))
 
     except Exception as e:
         logger.error(f"Agent LLM error: {e}")
@@ -593,6 +604,95 @@ async def get_note_counts():
             counts[p] = r["count"]
             counts["total"] += r["count"]
     return counts
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DRIFT MONITORING API
+# ─────────────────────────────────────────────────────────────────────────────
+@api_router.get("/agents/drift/history")
+async def get_drift_history(agent_name: Optional[str] = None, limit: int = 50):
+    """Get drift check history, optionally filtered by agent."""
+    query = {}
+    if agent_name:
+        query["agent_name"] = agent_name
+    docs = await db["agent_drift_checks"].find(query, {"_id": 0}).sort("created_date", -1).to_list(limit)
+    return docs
+
+@api_router.get("/agents/drift/status")
+async def get_all_drift_status():
+    """Get the latest drift check for each agent — used for the dashboard overview."""
+    agents = list(AGENT_CHEAT_SHEETS.keys())
+    result = {}
+    for agent in agents:
+        latest = await db["agent_drift_checks"].find_one(
+            {"agent_name": agent}, {"_id": 0}, sort=[("created_date", -1)]
+        )
+        checkpoints = await db["agent_checkpoints"].count_documents({"agent_name": agent})
+        result[agent] = {
+            "agent_name": agent,
+            "latest_check": latest,
+            "checkpoints_saved": checkpoints,
+            "status": "clean" if not latest or not latest.get("drifting") else latest.get("severity", "unknown"),
+        }
+    return result
+
+@api_router.get("/agents/drift/checkpoints/{conv_id}")
+async def get_checkpoints(conv_id: str):
+    """List saved checkpoints for a conversation."""
+    docs = await db["agent_checkpoints"].find(
+        {"conv_id": conv_id}, {"_id": 0, "messages_state": 0}  # don't send full message state
+    ).sort("created_date", -1).to_list(10)
+    return docs
+
+@api_router.post("/agents/drift/manual-check/{conv_id}")
+async def manual_drift_check(conv_id: str):
+    """Manually trigger a drift check on the latest response in a conversation."""
+    conv = await db["agent_conversations"].find_one({"id": conv_id})
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    messages = conv.get("messages", [])
+    agent_name = conv.get("agent_name", "soro")
+    last_ai_msg = next((m for m in reversed(messages) if m["role"] == "assistant"), None)
+
+    if not last_ai_msg:
+        return {"message": "No agent response to check yet"}
+
+    result = await run_drift_check(db, agent_name, conv_id, last_ai_msg["content"], messages)
+    return result
+
+@api_router.post("/agents/drift/manual-revert/{conv_id}")
+async def manual_revert(conv_id: str):
+    """Glenn manually triggers a revert — restores conversation to last checkpoint."""
+    conv = await db["agent_conversations"].find_one({"id": conv_id})
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    agent_name = conv.get("agent_name", "soro")
+    checkpoint = await db["agent_checkpoints"].find_one(
+        {"conv_id": conv_id, "agent_name": agent_name},
+        {"_id": 0},
+        sort=[("created_date", -1)]
+    )
+
+    if not checkpoint:
+        raise HTTPException(status_code=404, detail="No checkpoint found for this conversation")
+
+    now = datetime.now(timezone.utc).isoformat()
+    restored = checkpoint.get("messages_state", [])
+    restored.append({
+        "role": "system",
+        "content": f"[MANUAL REVERT by Glenn]\n\nConversation restored to checkpoint from {checkpoint['created_date'][:19]}.\n{agent_name.upper()} — you are back to your last known good state. Continue from your correct identity.",
+        "created_date": now,
+        "from_nano": True,
+        "is_revert": True,
+        "triggered_by": "glenn_manual",
+    })
+
+    await db["agent_conversations"].update_one(
+        {"id": conv_id},
+        {"$set": {"messages": restored, "updated_date": now, "last_manual_revert": now}}
+    )
+    return {"reverted": True, "checkpoint_date": checkpoint["created_date"], "message_count": len(restored)}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LEGACY STATUS

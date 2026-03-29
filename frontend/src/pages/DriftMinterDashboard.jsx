@@ -1,268 +1,246 @@
-import React, { useState, useEffect } from "react";
-import { base44 } from "@/api/base44Client";
-import { AlertTriangle, Phone, RotateCcw, RefreshCw, Save } from "lucide-react";
-import { format } from "date-fns";
+import React, { useState, useEffect, useCallback } from 'react';
+import { RefreshCw, Shield, AlertTriangle, CheckCircle2, RotateCcw, Activity, Zap } from 'lucide-react';
 
-const AGENT_COLORS = {
-  soro: "#22d3ee",
-  koda: "#4ade80",
-  poohbah: "#a78bfa",
-  jayda: "#f472b6",
-  nelson: "#fbbf24",
+const API = process.env.REACT_APP_BACKEND_URL;
+
+const AGENT_META = {
+  poohbah: { icon: '🧪', color: 'rgb(167,139,250)', label: 'Poohbah',  role: 'Code Auditor & Analyst' },
+  soro:    { icon: '💛', color: 'rgb(212,175,55)',  label: 'SORO',     role: 'Health Companion' },
+  nelson:  { icon: '🩺', color: 'rgb(56,189,248)',  label: 'Nelson',   role: 'Clinical Validator' },
+  jayda:   { icon: '💙', color: 'rgb(244,114,182)', label: 'Jayda',    role: 'Emotional Support' },
+  koda:    { icon: '🏃', color: 'rgb(74,222,128)',  label: 'Koda',     role: 'Activity Coach' },
 };
 
-export default function DriftMinterDashboard() {
-  const [minders, setMinders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedMinder, setSelectedMinder] = useState(null);
-  const [snapLoading, setSnapLoading] = useState(false);
-  const [restoreLoading, setRestoreLoading] = useState(false);
-  const [editingNotes, setEditingNotes] = useState("");
+const SEVERITY_CONFIG = {
+  none:     { label: 'Clean',    bg: 'rgba(34,197,94,0.1)',   border: 'rgba(34,197,94,0.3)',   text: 'rgb(134,239,172)', icon: CheckCircle2 },
+  clean:    { label: 'Clean',    bg: 'rgba(34,197,94,0.1)',   border: 'rgba(34,197,94,0.3)',   text: 'rgb(134,239,172)', icon: CheckCircle2 },
+  mild:     { label: 'Mild',     bg: 'rgba(34,197,94,0.08)',  border: 'rgba(34,197,94,0.2)',   text: 'rgb(134,239,172)', icon: Shield },
+  moderate: { label: 'Moderate', bg: 'rgba(251,191,36,0.12)', border: 'rgba(251,191,36,0.4)',  text: 'rgb(253,224,71)',  icon: AlertTriangle },
+  severe:   { label: 'SEVERE',   bg: 'rgba(220,38,38,0.15)',  border: 'rgba(220,38,38,0.5)',   text: 'rgb(252,165,165)', icon: AlertTriangle },
+  unknown:  { label: 'No data',  bg: 'rgba(100,116,139,0.1)', border: 'rgba(100,116,139,0.3)', text: 'rgb(148,163,184)', icon: Activity },
+};
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const user = await base44.auth.me();
-      const data = await base44.entities.DriftMinder.filter({
-        minder_email: user.email,
-        is_active: true,
-      });
-      setMinders(data);
-      if (data.length > 0) {
-        setSelectedMinder(data[0]);
-        setEditingNotes(data[0].notes || "");
-      }
-    } catch (err) {
-      console.error("Failed to load minders:", err);
-    }
-    setLoading(false);
-  };
+function AgentStatusCard({ agentName, statusData, recentChecks }) {
+  const meta = AGENT_META[agentName] || { icon: '🤖', color: 'rgb(212,175,55)', label: agentName, role: '' };
+  const latest = statusData?.latest_check;
+  const severity = latest?.drifting ? (latest?.severity || 'moderate') : (latest ? 'clean' : 'unknown');
+  const cfg = SEVERITY_CONFIG[severity] || SEVERITY_CONFIG.unknown;
+  const Icon = cfg.icon;
+  const checkpoints = statusData?.checkpoints_saved || 0;
 
-  useEffect(() => {
-    load();
-  }, []);
-
-  const handleSnapOut = async (minder) => {
-    setSnapLoading(true);
-    try {
-      const result = await base44.functions.invoke('snapAgentOutOfDrift', {
-        agent_name: minder.agent_name,
-        work_number: minder.work_number,
-        cheat_sheet: minder.cheat_sheet,
-        last_good_timestamp: minder.last_good_timestamp,
-      });
-
-      alert(`✅ Snap-out prompt sent to ${minder.agent_name}\n\n${result.data?.message}`);
-      load(); // reload to refresh intervention count
-    } catch (err) {
-      alert(`❌ Failed to snap out ${minder.agent_name}: ${err.message}`);
-    }
-    setSnapLoading(false);
-  };
-
-  const handleRestore = async (minder) => {
-    if (!window.confirm(`⚠️ Restore ${minder.agent_name} to last good snapshot from ${format(new Date(minder.last_good_timestamp), 'HH:mm:ss')}?\n\nThis will revert all state since that timestamp.`)) {
-      return;
-    }
-
-    setRestoreLoading(true);
-    try {
-      const result = await base44.functions.invoke('restoreAgentFromSnapshot', {
-        agent_name: minder.agent_name,
-        work_number: minder.work_number,
-      });
-
-      alert(`✅ ${minder.agent_name} restored.\n\nRestore time: ${result.data?.restore_timestamp}`);
-      load();
-    } catch (err) {
-      alert(`❌ Restore failed: ${err.message}`);
-    }
-    setRestoreLoading(false);
-  };
-
-  const handleSaveNotes = async (minder) => {
-    try {
-      await base44.entities.DriftMinder.update(minder.id, { notes: editingNotes });
-      setMinders(prev =>
-        prev.map(m => m.id === minder.id ? { ...m, notes: editingNotes } : m)
-      );
-      setSelectedMinder({ ...minder, notes: editingNotes });
-      alert("✅ Notes saved");
-    } catch (err) {
-      alert(`❌ Failed to save notes: ${err.message}`);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[rgb(10,14,39)]">
-        <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin"></div>
-      </div>
-    );
-  }
+  // Last 10 checks for this agent — mini chart
+  const agentChecks = (recentChecks || []).filter(c => c.agent_name === agentName).slice(0, 10);
+  const avgScore = agentChecks.length > 0
+    ? (agentChecks.reduce((s, c) => s + (c.drift_score || 0), 0) / agentChecks.length).toFixed(1)
+    : null;
 
   return (
-    <div className="min-h-screen p-4 md:p-6 bg-[rgb(10,14,39)]">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2" style={{ color: "rgb(212,175,55)" }}>🛡️ Drift Minder Dashboard</h1>
-          <p className="text-gray-400">Monitor your assigned agents, intervene on drift, and manage recovery</p>
+    <div
+      data-testid={`agent-drift-card-${agentName}`}
+      className="rounded-xl p-4 transition-all"
+      style={{ background: cfg.bg, border: `1.5px solid ${cfg.border}` }}
+    >
+      {/* Agent header */}
+      <div className="flex items-center gap-3 mb-3">
+        <div className="w-10 h-10 rounded-full flex items-center justify-center text-xl flex-shrink-0"
+          style={{ background: `${meta.color}20`, border: `2px solid ${meta.color}40` }}>
+          {meta.icon}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-white text-sm">{meta.label}</p>
+          <p className="text-xs text-gray-500">{meta.role}</p>
+        </div>
+        <div className="text-right">
+          <div className="flex items-center gap-1.5 justify-end">
+            <Icon className="w-3.5 h-3.5 flex-shrink-0" style={{ color: cfg.text }} />
+            <span className="text-xs font-bold" style={{ color: cfg.text }}>{cfg.label}</span>
+          </div>
+          {latest && (
+            <p className="text-xs text-gray-600 mt-0.5">Score: {latest.drift_score}/10</p>
+          )}
+        </div>
+      </div>
+
+      {/* Drift indicators if drifting */}
+      {latest?.drifting && latest?.drift_indicators?.length > 0 && (
+        <div className="mb-3 p-2 rounded-lg" style={{ background: 'rgba(0,0,0,0.3)' }}>
+          <p className="text-xs text-gray-400 font-bold mb-1">Drift detected:</p>
+          {latest.drift_indicators.slice(0, 3).map((ind, i) => (
+            <p key={i} className="text-xs text-red-300">• {ind}</p>
+          ))}
+        </div>
+      )}
+
+      {/* Nano action taken */}
+      {latest?.action && latest.action !== 'none' && (
+        <div className="mb-3 px-2 py-1.5 rounded-lg" style={{ background: 'rgba(167,139,250,0.1)', border: '1px solid rgba(167,139,250,0.25)' }}>
+          <p className="text-xs text-purple-300">
+            <span className="font-bold">Nano action:</span> {latest.action.toUpperCase()}
+          </p>
+        </div>
+      )}
+
+      {/* Mini score history */}
+      {agentChecks.length > 0 && (
+        <div className="mb-3">
+          <p className="text-xs text-gray-500 mb-1">Recent scores (last {agentChecks.length}): avg {avgScore}/10</p>
+          <div className="flex items-end gap-0.5 h-6">
+            {agentChecks.reverse().map((c, i) => {
+              const score = c.drift_score || 0;
+              const h = Math.max(4, (score / 10) * 24);
+              const color = score >= 7 ? 'rgb(220,38,38)' : score >= 4 ? 'rgb(234,179,8)' : 'rgb(34,197,94)';
+              return (
+                <div key={i} className="flex-1 rounded-sm" style={{ height: `${h}px`, background: color, opacity: 0.8 }} title={`Score: ${score}`} />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Stats footer */}
+      <div className="flex items-center justify-between text-xs text-gray-600">
+        <span>Checkpoints: {checkpoints}</span>
+        {latest && <span>{new Date(latest.created_date).toLocaleTimeString()}</span>}
+      </div>
+    </div>
+  );
+}
+
+export default function DriftMinterDashboard() {
+  const [allStatus, setAllStatus] = useState({});
+  const [recentChecks, setRecentChecks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('overview');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [statusRes, histRes] = await Promise.all([
+        fetch(`${API}/api/agents/drift/status`).then(r => r.json()),
+        fetch(`${API}/api/agents/drift/history?limit=50`).then(r => r.json()),
+      ]);
+      setAllStatus(statusRes || {});
+      setRecentChecks(Array.isArray(histRes) ? histRes : []);
+    } catch (e) { console.error(e); }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const driftingAgents = Object.entries(allStatus).filter(([, s]) => s?.latest_check?.drifting);
+  const cleanAgents = Object.entries(allStatus).filter(([, s]) => !s?.latest_check?.drifting);
+
+  return (
+    <div className="min-h-screen p-4" style={{ background: 'rgb(10,14,39)' }}>
+      {/* Header */}
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'rgba(167,139,250,0.2)', border: '2px solid rgb(167,139,250)' }}>
+              <Shield className="w-5 h-5 text-purple-400" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-purple-300">Anti-Drift Monitor</h1>
+              <p className="text-xs text-gray-500">Each agent watched by its own dedicated nano AI — real-time</p>
+            </div>
+          </div>
+        </div>
+        <button onClick={load} className="p-2.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <RefreshCw className="w-4 h-4 text-gray-400" />
+        </button>
+      </div>
+
+      {/* Summary banner */}
+      {!loading && (
+        <div className="rounded-xl p-4 mb-6 flex items-center gap-4 flex-wrap" style={{ background: driftingAgents.length > 0 ? 'rgba(220,38,38,0.1)' : 'rgba(34,197,94,0.08)', border: `1.5px solid ${driftingAgents.length > 0 ? 'rgba(220,38,38,0.4)' : 'rgba(34,197,94,0.3)'}` }}>
+          <div className={`w-4 h-4 rounded-full flex-shrink-0 ${driftingAgents.length > 0 ? 'bg-red-500' : 'bg-green-500'}`} style={{ boxShadow: driftingAgents.length > 0 ? '0 0 12px rgba(220,38,38,0.8)' : '0 0 8px rgba(34,197,94,0.6)', animation: driftingAgents.length > 0 ? 'sos-pulse 2s infinite' : 'none' }} />
+          <div>
+            <p className="font-bold text-sm" style={{ color: driftingAgents.length > 0 ? 'rgb(252,165,165)' : 'rgb(134,239,172)' }}>
+              {driftingAgents.length > 0
+                ? `${driftingAgents.length} agent${driftingAgents.length > 1 ? 's' : ''} showing drift — nano${driftingAgents.length > 1 ? 's' : ''} responding`
+                : 'All agents clean — all nanos reporting normal'}
+            </p>
+            <p className="text-xs text-gray-500">{cleanAgents.length} of {Object.keys(allStatus).length} agents fully on-baseline</p>
+          </div>
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex gap-2 mb-5">
+        {[['overview','Agent Overview'], ['history','Drift History'], ['howit','How It Works']].map(([v, l]) => (
+          <button key={v} onClick={() => setActiveTab(v)}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
+            style={{
+              background: activeTab === v ? 'rgba(167,139,250,0.2)' : 'rgba(255,255,255,0.05)',
+              border: `1px solid ${activeTab === v ? 'rgba(167,139,250,0.5)' : 'rgba(255,255,255,0.1)'}`,
+              color: activeTab === v ? 'rgb(196,181,253)' : 'rgb(156,163,175)',
+            }}>{l}</button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-16">
+          <div className="w-8 h-8 rounded-full border-4 border-purple-400 border-t-transparent animate-spin" />
+        </div>
+      ) : activeTab === 'overview' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {Object.entries(AGENT_META).map(([name]) => (
+            <AgentStatusCard
+              key={name}
+              agentName={name}
+              statusData={allStatus[name]}
+              recentChecks={recentChecks}
+            />
+          ))}
         </div>
 
-        {minders.length === 0 ? (
-          <div className="bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.1)] rounded-lg p-8 text-center">
-            <AlertTriangle className="w-8 h-8 mx-auto mb-4" style={{ color: "rgb(212,175,55)" }} />
-            <p className="text-gray-400">No drift minder assignments found. Admin setup required.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Minder list */}
-            <div className="lg:col-span-1">
-              <h2 className="text-lg font-bold mb-4 text-white">Your Assignments</h2>
-              <div className="space-y-3">
-                {minders.map(m => (
-                  <button
-                    key={m.id}
-                    onClick={() => { setSelectedMinder(m); setEditingNotes(m.notes || ""); }}
-                    className="w-full p-4 rounded-lg text-left transition-all"
-                    style={{
-                      background: selectedMinder?.id === m.id ? "rgba(212,175,55,0.1)" : "rgba(255,255,255,0.03)",
-                      border: selectedMinder?.id === m.id ? "2px solid rgb(212,175,55)" : "1px solid rgba(255,255,255,0.1)",
-                    }}
-                  >
-                    <div className="flex items-center gap-3 mb-2">
-                      <div
-                        style={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: "50%",
-                          background: AGENT_COLORS[m.agent_name],
-                          boxShadow: `0 0 8px ${AGENT_COLORS[m.agent_name]}`,
-                        }}
-                      />
-                      <span className="text-sm font-bold text-white">{m.agent_name.toUpperCase()}</span>
+      ) : activeTab === 'history' ? (
+        <div>
+          <p className="text-xs text-gray-500 mb-4">Most recent drift checks across all agents</p>
+          {recentChecks.length === 0 ? (
+            <p className="text-gray-500 text-sm text-center py-8">No drift checks recorded yet. Checks run automatically after every agent response.</p>
+          ) : (
+            <div className="space-y-2">
+              {recentChecks.map(check => {
+                const meta = AGENT_META[check.agent_name] || { icon: '🤖', color: 'rgb(212,175,55)' };
+                const score = check.drift_score || 0;
+                const scoreColor = score >= 7 ? 'rgb(252,165,165)' : score >= 4 ? 'rgb(253,224,71)' : 'rgb(134,239,172)';
+                return (
+                  <div key={check.id} className="rounded-lg p-3 flex items-center gap-3" style={{ background: 'rgba(15,23,42,0.7)', border: `1px solid ${check.drifting ? 'rgba(220,38,38,0.3)' : 'rgba(34,197,94,0.2)'}` }}>
+                    <span className="text-lg">{meta.icon}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-white">{check.agent_name?.toUpperCase()} — {check.action?.toUpperCase() || 'OK'}</p>
+                      <p className="text-xs text-gray-500 truncate">{check.drift_indicators?.join(' • ') || 'No drift indicators'}</p>
+                      <p className="text-xs text-gray-600">{new Date(check.created_date).toLocaleString()}</p>
                     </div>
-                    <div className="text-xs text-gray-400 mb-1">Work: {m.work_number}</div>
-                    <div className="flex gap-2 text-[10px]">
-                      <span className="bg-blue-500 bg-opacity-20 text-blue-300 px-2 py-1 rounded">
-                        Snaps: {m.intervention_count || 0}
-                      </span>
-                      <span className="bg-red-500 bg-opacity-20 text-red-300 px-2 py-1 rounded">
-                        Restores: {m.restore_count || 0}
-                      </span>
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-sm font-bold font-mono" style={{ color: scoreColor }}>{score}/10</p>
+                      <p className="text-xs text-gray-600">{check.severity}</p>
                     </div>
-                  </button>
-                ))}
-              </div>
+                  </div>
+                );
+              })}
             </div>
+          )}
+        </div>
 
-            {/* Detail panel */}
-            {selectedMinder && (
-              <div className="lg:col-span-2">
-                <div className="bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.1)] rounded-lg p-6">
-                  {/* Header */}
-                  <div className="flex items-center gap-3 mb-6">
-                    <div
-                      style={{
-                        width: 16,
-                        height: 16,
-                        borderRadius: "50%",
-                        background: AGENT_COLORS[selectedMinder.agent_name],
-                        boxShadow: `0 0 12px ${AGENT_COLORS[selectedMinder.agent_name]}`,
-                      }}
-                    />
-                    <h2 className="text-2xl font-bold text-white">{selectedMinder.agent_name.toUpperCase()}</h2>
-                  </div>
-
-                  {/* Work number & timeline */}
-                  <div className="grid grid-cols-2 gap-4 mb-6">
-                    <div>
-                      <div className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Work Number</div>
-                      <div className="text-lg font-mono text-[rgb(212,175,55)]">{selectedMinder.work_number}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Last Good Snapshot</div>
-                      <div className="text-sm text-white">
-                        {selectedMinder.last_good_timestamp
-                          ? format(new Date(selectedMinder.last_good_timestamp), 'HH:mm:ss')
-                          : "—"}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Cheat sheet */}
-                  {selectedMinder.cheat_sheet && (
-                    <div className="mb-6">
-                      <div className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Cheat Sheet</div>
-                      <pre
-                        style={{
-                          fontSize: 11,
-                          background: "rgba(0,0,0,0.3)",
-                          border: "1px solid rgba(255,255,255,0.1)",
-                          borderRadius: 6,
-                          padding: 12,
-                          color: "#9ca3af",
-                          overflowX: "auto",
-                          maxHeight: 200,
-                        }}
-                      >
-                        {typeof selectedMinder.cheat_sheet === 'string'
-                          ? selectedMinder.cheat_sheet
-                          : JSON.stringify(selectedMinder.cheat_sheet, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-
-                  {/* Notes */}
-                  <div className="mb-6">
-                    <div className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Notes & Observations</div>
-                    <textarea
-                      value={editingNotes}
-                      onChange={(e) => setEditingNotes(e.target.value)}
-                      className="w-full p-3 bg-[rgba(0,0,0,0.3)] border border-[rgba(255,255,255,0.1)] rounded-lg text-white text-sm"
-                      placeholder="Log drift patterns, quirks, or observations here..."
-                      rows={4}
-                    />
-                    <button
-                      onClick={() => handleSaveNotes(selectedMinder)}
-                      className="mt-2 px-4 py-2 bg-[rgb(212,175,55)] text-black font-bold rounded-lg text-sm flex items-center gap-2 hover:bg-[rgb(230,195,80)] transition-all"
-                    >
-                      <Save size={14} /> Save Notes
-                    </button>
-                  </div>
-
-                  {/* Intervention buttons */}
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => handleSnapOut(selectedMinder)}
-                      disabled={snapLoading}
-                      className="flex-1 px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                    >
-                      <Phone size={16} />
-                      {snapLoading ? "Sending..." : "📞 Snap Out"}
-                    </button>
-                    <button
-                      onClick={() => handleRestore(selectedMinder)}
-                      disabled={restoreLoading || !selectedMinder.last_good_snapshot}
-                      className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                    >
-                      <RotateCcw size={16} />
-                      {restoreLoading ? "Restoring..." : "⏮ Restore Snapshot"}
-                    </button>
-                  </div>
-
-                  {!selectedMinder.last_good_snapshot && (
-                    <div className="mt-4 p-3 bg-yellow-500 bg-opacity-10 border border-yellow-500 border-opacity-30 rounded-lg">
-                      <p className="text-xs text-yellow-300">⚠️ No snapshot available. Admin must initialize one.</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className="space-y-4 max-w-2xl">
+          {[
+            { title: '1 — Agent self-monitors before every response', body: 'Every agent checks itself against its cheat sheet before sending each message. If it notices drift, it self-corrects silently.' },
+            { title: '2 — The Anti-Drift Nano watches independently', body: 'A separate, lightweight AI runs after every agent response. It has no other job. It compares what the agent said against the cheat sheet and scores it 0–10.' },
+            { title: '3 — Score 4–6: Nano sends a recovery alert', body: 'If the score is moderate, the nano injects a private recovery message into the conversation — referencing the cheat sheet specifically. The agent reads it and should self-correct.' },
+            { title: '4 — Score 7–10: Nano triggers a revert', body: 'If drift is severe and the alert doesn\'t work, only the nano for that specific agent has authority to revert it. The conversation is restored to the last clean checkpoint. No other agent can do this.' },
+            { title: '5 — Checkpoints saved after every clean response', body: 'Every time an agent passes a drift check with a score under 4, the current conversation state is saved as a checkpoint. This becomes the rollback target if a revert is ever needed.' },
+            { title: '6 — All events logged to the Noteboard', body: 'Every drift detection, alert, and revert is filed to the Agent Noteboard automatically — red for severe, yellow for moderate. Glenn is always informed.' },
+          ].map(({ title, body }) => (
+            <div key={title} className="rounded-xl p-4" style={{ background: 'rgba(15,23,42,0.7)', border: '1px solid rgba(167,139,250,0.2)' }}>
+              <p className="text-sm font-bold text-purple-300 mb-1">{title}</p>
+              <p className="text-sm text-gray-400 leading-relaxed">{body}</p>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

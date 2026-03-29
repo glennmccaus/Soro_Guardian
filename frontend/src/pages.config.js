@@ -56,6 +56,9 @@ import BackupCenter from './pages/BackupCenter';
 import CarCrashDetection from './pages/CarCrashDetection';
 import CardWallet from './pages/CardWallet';
 import CarersDashboard from './pages/CarersDashboard';
+import DriftMinterDashboard from './pages/DriftMinterDashboard';
+import ErrorLogViewer from './pages/ErrorLogViewer';
+import ScannerTriageQueue from './pages/ScannerTriageQueue';
 import ChainOfCustody from './pages/ChainOfCustody';
 import CommandCentre from './pages/CommandCentre';
 import ConnectedDevices from './pages/ConnectedDevices';
@@ -129,6 +132,9 @@ export const PAGES = {
     "CarCrashDetection": CarCrashDetection,
     "CardWallet": CardWallet,
     "CarersDashboard": CarersDashboard,
+    "DriftMinterDashboard": DriftMinterDashboard,
+    "ErrorLogViewer": ErrorLogViewer,
+    "ScannerTriageQueue": ScannerTriageQueue,
     "ChainOfCustody": ChainOfCustody,
     "CommandCentre": CommandCentre,
     "ConnectedDevices": ConnectedDevices,
