@@ -547,7 +547,8 @@ export default function PoohbahWorkshop() {
   const [activeTab, setActiveTab] = useState('sessions'); // 'sessions' | 'memory'
   const [showFileBrowser, setShowFileBrowser] = useState(false);
   const chatEndRef  = useRef(null);
-  const chatBoxRef  = useRef(null);   // the scrollable chat container
+  const chatBoxRef  = useRef(null);
+  const userScrolled = useRef(false);  // true = user scrolled up, leave them alone
   const fileRef     = useRef(null);
   const unsubRef    = useRef(null);
 
@@ -578,14 +579,19 @@ export default function PoohbahWorkshop() {
 
   useEffect(() => { loadSessions(); }, []);
 
-  // Scroll the chat BOX to bottom only when a new message arrives AND
-  // the user is already near the bottom — never hijack the scroll position
+  // Only auto-scroll when a NEW message arrives AND the user hasn't scrolled up
+  const prevLengthRef = useRef(0);
   useEffect(() => {
     const box = chatBoxRef.current;
     if (!box) return;
-    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    if (nearBottom) {
-      box.scrollTop = box.scrollHeight;
+    const newMessage = chatHistory.length > prevLengthRef.current;
+    prevLengthRef.current = chatHistory.length;
+    // Only scroll on genuinely new messages, and only if user hasn't scrolled up
+    if (newMessage && !userScrolled.current) {
+      // Use requestAnimationFrame so the DOM has painted before we scroll
+      requestAnimationFrame(() => {
+        if (chatBoxRef.current) chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight;
+      });
     }
   }, [chatHistory]);
 
@@ -1152,11 +1158,16 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
               <div
                 ref={chatBoxRef}
                 className="space-y-3 mb-3"
+                onScroll={e => {
+                  const box = e.currentTarget;
+                  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+                  // Reset the flag as soon as they scroll back to the bottom
+                  userScrolled.current = !atBottom;
+                }}
                 style={{
                   height: '520px',
                   overflowY: 'auto',
                   overflowX: 'hidden',
-                  scrollBehavior: 'smooth',
                   display: 'flex',
                   flexDirection: 'column',
                   padding: '4px 0',
