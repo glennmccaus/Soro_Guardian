@@ -546,9 +546,10 @@ export default function PoohbahWorkshop() {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [activeTab, setActiveTab] = useState('sessions'); // 'sessions' | 'memory'
   const [showFileBrowser, setShowFileBrowser] = useState(false);
-  const chatEndRef = useRef(null);
-  const fileRef = useRef(null);
-  const unsubRef = useRef(null);
+  const chatEndRef  = useRef(null);
+  const chatBoxRef  = useRef(null);   // the scrollable chat container
+  const fileRef     = useRef(null);
+  const unsubRef    = useRef(null);
 
   // ── File browser handler — sends file to Poohbah ────────────────────────────
   const handleFileFromBrowser = useCallback(async (fileItem) => {
@@ -576,7 +577,18 @@ export default function PoohbahWorkshop() {
   }, [selected]); // eslint-disable-line
 
   useEffect(() => { loadSessions(); }, []);
-  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chatHistory]);
+
+  // Scroll the chat BOX to bottom only when a new message arrives AND
+  // the user is already near the bottom — never hijack the scroll position
+  useEffect(() => {
+    const box = chatBoxRef.current;
+    if (!box) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    if (nearBottom) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [chatHistory]);
+
   // Cleanup subscription on unmount
   useEffect(() => { return () => { if (unsubRef.current) unsubRef.current(); }; }, []);
 
@@ -1136,43 +1148,62 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
 
             {/* CHAT WITH POOHBAH */}
             <Section title="💬 Chat with Poohbah" color="rgb(167,139,250)">
-              <div className="space-y-3 mb-3 overflow-y-auto" style={{ maxHeight: '400px' }}>
+              {/* Chat container — scrolls internally, never hijacks the page */}
+              <div
+                ref={chatBoxRef}
+                className="space-y-3 mb-3"
+                style={{
+                  height: '520px',
+                  overflowY: 'auto',
+                  overflowX: 'hidden',
+                  scrollBehavior: 'smooth',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '4px 0',
+                }}
+              >
                 {chatHistory.length === 0 && (
-                  <div className="text-center py-8 text-gray-500 text-sm">
+                  <div className="text-center py-8 text-gray-500 text-sm" style={{ margin: 'auto' }}>
                     <FlaskConical className="w-8 h-8 mx-auto mb-2 text-purple-800" />
                     Upload a file or send a message to begin.
                   </div>
                 )}
-                {chatHistory.map((m, i) => (
-                  <div key={i} className={`flex gap-2 group ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    {m.role === 'assistant' && (
-                      <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-sm" style={{ background: 'rgba(167,139,250,0.2)' }}>🧪</div>
-                    )}
-                    <div className="max-w-[85%] relative">
-                      <div className="rounded-2xl p-3 text-sm whitespace-pre-wrap leading-relaxed"
-                        style={m.role === 'user'
-                          ? { background: 'rgba(37,99,235,0.2)', color: 'white', border: '1px solid rgba(37,99,235,0.3)' }
-                          : { background: 'rgba(167,139,250,0.08)', color: 'rgba(255,255,255,0.92)', border: '1px solid rgba(167,139,250,0.15)' }
-                        }
-                      >{m.content}</div>
-                      <div className="absolute top-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ [m.role === 'user' ? 'left' : 'right']: '-30px' }}>
-                        <CopyBtn text={m.content} />
+                {chatHistory.map((m, i) => {
+                  // Skip system/nano messages in the display
+                  if (m.role === 'system' || m.from_nano) return null;
+                  return (
+                    <div key={i} className={`flex gap-2 group flex-shrink-0 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      {m.role === 'assistant' && (
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-sm" style={{ background: 'rgba(167,139,250,0.2)' }}>🧪</div>
+                      )}
+                      <div style={{ maxWidth: '85%', position: 'relative' }}>
+                        <div
+                          className="rounded-2xl p-3 text-sm whitespace-pre-wrap leading-relaxed"
+                          style={m.role === 'user'
+                            ? { background: 'rgba(37,99,235,0.2)', color: 'white', border: '1px solid rgba(37,99,235,0.3)', wordBreak: 'break-word' }
+                            : { background: 'rgba(167,139,250,0.08)', color: 'rgba(255,255,255,0.92)', border: '1px solid rgba(167,139,250,0.15)', wordBreak: 'break-word' }
+                          }
+                        >{m.content}</div>
+                        <div className="absolute top-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ [m.role === 'user' ? 'left' : 'right']: '-30px' }}>
+                          <CopyBtn text={m.content} />
+                        </div>
                       </div>
+                      {m.role === 'user' && (
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-xs" style={{ background: 'rgba(255,255,255,0.1)' }}>👤</div>
+                      )}
                     </div>
-                    {m.role === 'user' && (
-                      <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-xs" style={{ background: 'rgba(255,255,255,0.1)' }}>👤</div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
                 {poohbahLoading && (
-                  <div className="flex gap-2 justify-start">
+                  <div className="flex gap-2 justify-start flex-shrink-0">
                     <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-sm" style={{ background: 'rgba(167,139,250,0.2)' }}>🧪</div>
                     <div className="rounded-2xl p-3" style={{ background: 'rgba(167,139,250,0.08)' }}>
                       <Loader2 className="w-4 h-4 animate-spin text-purple-400" />
                     </div>
                   </div>
                 )}
-                <div ref={chatEndRef} />
+                {/* Spacer at bottom — no ref, no scrollIntoView */}
+                <div style={{ flexShrink: 0, height: 4 }} />
               </div>
 
               {/* Chat Input */}
