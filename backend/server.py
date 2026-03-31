@@ -38,6 +38,10 @@ from drift_system import (
     disable_maintenance_mode, MAINTENANCE_MAX_MINUTES, KEEPALIVE_INTERVAL_MINUTES
 )
 from emergency_pdf import generate_emergency_pdf_bytes
+from poohbah_memory import (
+    ensure_poohbah_memory_initialised, load_poohbah_context,
+    parse_and_save_memory, save_conversation_summary
+)
 
 # ── Agent personas ─────────────────────────────────────────────────────────────
 AGENT_PERSONAS = {
@@ -251,6 +255,12 @@ Greeting: "Hey, I'm Koda! Let's work together to keep you moving safely." """,
 async def root():
     return {"message": "SORO Guardian API online", "status": "active"}
 
+# Initialise Poohbah's memory on first run
+@app.on_event("startup")
+async def startup_event():
+    await ensure_poohbah_memory_initialised(db)
+    logger.info("Poohbah memory initialised")
+
 # ─────────────────────────────────────────────────────────────────────────────
 # GENERIC ENTITY CRUD
 # ─────────────────────────────────────────────────────────────────────────────
@@ -449,18 +459,26 @@ async def add_message(conv_id: str, req: AddMessageRequest):
     }
 
     agent_name = conv.get("agent_name", "soro")
-    # Build system prompt with self-monitoring addendum injected
-    base_prompt = AGENT_PERSONAS.get(agent_name, AGENT_PERSONAS["soro"])
-    system_prompt = base_prompt + get_self_monitoring_addendum(agent_name)
-
-    # Build history context
     messages = conv.get("messages", [])
+
+    # ── POOHBAH: Load memory FIRST before constructing system prompt ──────────
+    if agent_name == "poohbah":
+        # This is the first thing Poohbah does — check his memory
+        memory_context = await load_poohbah_context(db, req.content)
+        system_prompt = memory_context + "\n\n" + get_self_monitoring_addendum("poohbah")
+    else:
+        base_prompt = AGENT_PERSONAS.get(agent_name, AGENT_PERSONAS["soro"])
+        system_prompt = base_prompt + get_self_monitoring_addendum(agent_name)
+
+    # Build history context (last 10 exchanges)
     history_text = ""
     for m in messages[-10:]:
-        role = "User" if m["role"] == "user" else "Assistant"
-        history_text += f"{role}: {m['content']}\n\n"
+        if m.get("from_nano") or m.get("role") == "system":
+            continue
+        role = "Admin" if m["role"] == "user" else "Poohbah" if agent_name == "poohbah" else "Assistant"
+        history_text += f"{role}: {m['content'][:600]}\n\n"
 
-    full_prompt = f"{history_text}User: {req.content}" if history_text else req.content
+    full_prompt = f"{history_text}Admin: {req.content}" if history_text else req.content
 
     try:
         chat = LlmChat(
@@ -476,10 +494,14 @@ async def add_message(conv_id: str, req: AddMessageRequest):
             "created_date": datetime.now(timezone.utc).isoformat(),
         }
 
-        # Auto-parse any [[NOTE:...]] blocks the agent included
+        # Auto-parse any [[NOTE:...]] blocks
         await _parse_and_save_agent_notes(agent_name, llm_response)
 
-        # Fire Anti-Drift Nano check asynchronously — doesn't block the response
+        # Poohbah: parse and save any [[MEMORY:...]] blocks he wrote
+        if agent_name == "poohbah":
+            await parse_and_save_memory(db, llm_response)
+
+        # Fire Anti-Drift Nano check asynchronously
         asyncio.create_task(run_drift_check(db, agent_name, conv_id, llm_response, messages + [user_msg, ai_msg]))
 
     except Exception as e:
@@ -527,7 +549,93 @@ async def get_conversation(conv_id: str):
     conv = await db["agent_conversations"].find_one({"id": conv_id}, {"_id": 0})
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    # When Poohbah conversation is retrieved, save a session summary to his memory
+    if conv.get("agent_name") == "poohbah" and conv.get("messages"):
+        title = conv.get("metadata", {}).get("name", f"Workshop session {conv['id'][:8]}")
+        asyncio.create_task(save_conversation_summary(db, title, conv["messages"]))
     return conv
+
+# ─────────────────────────────────────────────────────────────────────────────
+# POOHBAH MEMORY MANAGEMENT API
+# ─────────────────────────────────────────────────────────────────────────────
+@api_router.get("/poohbah/memory")
+async def list_poohbah_memory(memory_type: Optional[str] = None, limit: int = 100):
+    """List Poohbah's memory entries."""
+    query = {}
+    if memory_type:
+        query["memory_type"] = memory_type
+    docs = await db["poohbah_memory"].find(query, {"_id": 0}).sort([
+        ("pinned", -1), ("memory_type", 1), ("updated_at", -1)
+    ]).to_list(limit)
+    return docs
+
+@api_router.get("/poohbah/memory/stats")
+async def get_memory_stats():
+    """Get Poohbah's memory usage stats."""
+    from poohbah_memory import MEMORY_SIZE_LIMIT_BYTES
+    pipeline = [
+        {"$group": {"_id": "$memory_type", "count": {"$sum": 1}, "bytes": {"$sum": "$size_bytes"}}}
+    ]
+    result = await db["poohbah_memory"].aggregate(pipeline).to_list(20)
+    total_bytes = sum(r["bytes"] for r in result)
+    return {
+        "by_type": result,
+        "total_bytes": total_bytes,
+        "total_mb": round(total_bytes / 1_048_576, 2),
+        "limit_gb": 1.0,
+        "used_pct": round((total_bytes / MEMORY_SIZE_LIMIT_BYTES) * 100, 2),
+    }
+
+class MemoryEntry(BaseModel):
+    memory_type: str
+    title: str
+    content: str
+    priority: Optional[str] = "normal"
+    pinned: Optional[bool] = False
+
+@api_router.post("/poohbah/memory")
+async def create_memory_entry(entry: MemoryEntry):
+    """Admin writes a memory entry for Poohbah."""
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "id":          str(uuid.uuid4()),
+        "memory_type": entry.memory_type,
+        "title":       entry.title,
+        "content":     entry.content,
+        "priority":    entry.priority or "normal",
+        "pinned":      entry.pinned or False,
+        "created_at":  now,
+        "updated_at":  now,
+        "access_count": 0,
+        "size_bytes":  len(entry.content.encode()),
+        "written_by":  "admin",
+    }
+    await db["poohbah_memory"].insert_one({**doc})
+    doc.pop("_id", None)
+    return doc
+
+@api_router.patch("/poohbah/memory/{entry_id}")
+async def update_memory_entry(entry_id: str, request: Request):
+    """Update a memory entry (admin can edit core rules, pin/unpin, etc.)."""
+    data = await request.json()
+    if "content" in data:
+        data["size_bytes"] = len(data["content"].encode())
+    data["updated_at"] = datetime.now(timezone.utc).isoformat()
+    result = await db["poohbah_memory"].update_one({"id": entry_id}, {"$set": data})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Memory entry not found")
+    return await db["poohbah_memory"].find_one({"id": entry_id}, {"_id": 0})
+
+@api_router.delete("/poohbah/memory/{entry_id}")
+async def delete_memory_entry(entry_id: str):
+    """Delete a memory entry. Core rules cannot be deleted."""
+    entry = await db["poohbah_memory"].find_one({"id": entry_id})
+    if not entry:
+        raise HTTPException(status_code=404, detail="Not found")
+    if entry.get("memory_type") == "core_rules":
+        raise HTTPException(status_code=403, detail="Core rules cannot be deleted — only updated.")
+    await db["poohbah_memory"].delete_one({"id": entry_id})
+    return {"deleted": True}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # AGENT NOTES  (concerns, improvements, observations from all agents)

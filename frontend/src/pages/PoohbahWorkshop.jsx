@@ -1,6 +1,157 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
-import { FlaskConical, Upload, CheckCircle2, XCircle, Clock, Send, Copy, Check, RefreshCw, AlertTriangle, Zap, Archive, RotateCcw, ChevronRight, FileCode, Eye, Loader2, Plus, Trash2, Timer, TimerOff } from 'lucide-react';
+import { FlaskConical, Upload, CheckCircle2, XCircle, Clock, Send, Copy, Check, RefreshCw, AlertTriangle, Zap, Archive, RotateCcw, ChevronRight, FileCode, Eye, Loader2, Plus, Trash2, Timer, TimerOff, Brain, Pin, PinOff } from 'lucide-react';
+
+const API = process.env.REACT_APP_BACKEND_URL;
+
+const MEMORY_TYPE_CONFIG = {
+  core_rules:   { label: 'Core Rules',   color: 'rgb(252,165,165)',  bg: 'rgba(220,38,38,0.1)',    border: 'rgba(220,38,38,0.3)',   icon: '⚖️' },
+  codebase:     { label: 'Codebase',     color: 'rgb(147,197,253)',  bg: 'rgba(37,99,235,0.08)',   border: 'rgba(37,99,235,0.25)',  icon: '💻' },
+  finding:      { label: 'Finding',      color: 'rgb(253,224,71)',   bg: 'rgba(234,179,8,0.08)',   border: 'rgba(234,179,8,0.25)',  icon: '🔍' },
+  pattern:      { label: 'Pattern',      color: 'rgb(196,181,253)',  bg: 'rgba(139,92,246,0.08)',  border: 'rgba(139,92,246,0.25)', icon: '📊' },
+  note:         { label: 'Note',         color: 'rgb(134,239,172)',  bg: 'rgba(34,197,94,0.08)',   border: 'rgba(34,197,94,0.25)',  icon: '📝' },
+  decision:     { label: 'Decision',     color: 'rgb(212,175,55)',   bg: 'rgba(212,175,55,0.08)',  border: 'rgba(212,175,55,0.25)', icon: '✅' },
+  warning:      { label: 'Warning',      color: 'rgb(251,146,60)',   bg: 'rgba(251,146,60,0.08)',  border: 'rgba(251,146,60,0.25)', icon: '⚠️' },
+  conversation: { label: 'Past Session', color: 'rgb(148,163,184)',  bg: 'rgba(100,116,139,0.08)', border: 'rgba(100,116,139,0.2)', icon: '💬' },
+};
+
+function MemoryPanel() {
+  const [entries, setEntries] = useState([]);
+  const [stats, setStats]   = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('all');
+  const [expanded, setExpanded] = useState({});
+  const [showAdd, setShowAdd] = useState(false);
+  const [newEntry, setNewEntry] = useState({ memory_type: 'note', title: '', content: '', pinned: false });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [memRes, statsRes] = await Promise.all([
+        fetch(`${API}/api/poohbah/memory?limit=200`).then(r => r.json()),
+        fetch(`${API}/api/poohbah/memory/stats`).then(r => r.json()),
+      ]);
+      setEntries(Array.isArray(memRes) ? memRes : []);
+      setStats(statsRes);
+    } catch (e) { console.error(e); }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const togglePin = async (entry) => {
+    await fetch(`${API}/api/poohbah/memory/${entry.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned: !entry.pinned }) });
+    load();
+  };
+
+  const deleteEntry = async (entry) => {
+    if (!window.confirm(`Delete: "${entry.title}"?`)) return;
+    await fetch(`${API}/api/poohbah/memory/${entry.id}`, { method: 'DELETE' });
+    load();
+  };
+
+  const saveNew = async () => {
+    if (!newEntry.title.trim() || !newEntry.content.trim()) return;
+    await fetch(`${API}/api/poohbah/memory`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newEntry) });
+    setNewEntry({ memory_type: 'note', title: '', content: '', pinned: false });
+    setShowAdd(false);
+    load();
+  };
+
+  const displayed = filter === 'all' ? entries : entries.filter(e => e.memory_type === filter);
+
+  return (
+    <div style={{ padding: 16, background: 'rgb(10,14,39)', minHeight: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Brain style={{ width: 20, height: 20, color: 'rgb(167,139,250)' }} />
+          <div>
+            <p style={{ color: 'rgb(196,181,253)', fontWeight: 700, margin: 0 }}>Poohbah's Memory</p>
+            {stats && <p style={{ color: 'rgb(107,114,128)', fontSize: '0.7rem', margin: 0 }}>{stats.total_mb} MB / 1 GB · {entries.length} entries</p>}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={load} style={{ padding: 7, borderRadius: 7, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer' }}><RefreshCw style={{ width: 13, height: 13, color: '#6b7280' }} /></button>
+          <button onClick={() => setShowAdd(s => !s)} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 12px', borderRadius: 8, background: 'rgba(167,139,250,0.15)', border: '1px solid rgba(167,139,250,0.4)', color: 'rgb(196,181,253)', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer' }}>
+            <Plus style={{ width: 13, height: 13 }} /> Add
+          </button>
+        </div>
+      </div>
+
+      {stats && <div style={{ marginBottom: 10, borderRadius: 3, height: 4, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}><div style={{ height: '100%', width: `${Math.min(stats.used_pct, 100)}%`, background: stats.used_pct > 80 ? '#dc2626' : 'rgb(167,139,250)' }} /></div>}
+
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 12 }}>
+        {['all', 'core_rules', 'codebase', 'finding', 'pattern', 'note', 'decision', 'warning', 'conversation'].map(t => (
+          <button key={t} onClick={() => setFilter(t)} style={{ padding: '2px 8px', borderRadius: 10, fontSize: '0.68rem', fontWeight: 700, cursor: 'pointer', background: filter === t ? 'rgba(167,139,250,0.2)' : 'rgba(255,255,255,0.04)', border: `1px solid ${filter === t ? 'rgba(167,139,250,0.5)' : 'rgba(255,255,255,0.08)'}`, color: filter === t ? 'rgb(196,181,253)' : '#6b7280' }}>
+            {t === 'all' ? `All (${entries.length})` : `${MEMORY_TYPE_CONFIG[t]?.icon} ${MEMORY_TYPE_CONFIG[t]?.label}`}
+          </button>
+        ))}
+      </div>
+
+      {showAdd && (
+        <div style={{ borderRadius: 10, padding: 14, marginBottom: 14, background: 'rgba(15,23,42,0.95)', border: '1px solid rgba(167,139,250,0.3)' }}>
+          <p style={{ color: 'rgb(196,181,253)', fontWeight: 700, fontSize: '0.85rem', marginBottom: 8 }}>Write to Poohbah's Memory</p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, marginBottom: 8 }}>
+            <select value={newEntry.memory_type} onChange={e => setNewEntry(n => ({ ...n, memory_type: e.target.value }))} style={{ borderRadius: 7, padding: '6px 10px', background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(167,139,250,0.3)', color: 'white', fontSize: '0.8rem' }}>
+              {Object.entries(MEMORY_TYPE_CONFIG).filter(([k]) => k !== 'core_rules' && k !== 'conversation').map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
+            </select>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.75rem', color: '#9ca3af', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <input type="checkbox" checked={newEntry.pinned} onChange={e => setNewEntry(n => ({ ...n, pinned: e.target.checked }))} /> 📌 Pin
+            </label>
+          </div>
+          <input value={newEntry.title} onChange={e => setNewEntry(n => ({ ...n, title: e.target.value }))} placeholder="Title" style={{ width: '100%', borderRadius: 7, padding: '7px 11px', background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(167,139,250,0.2)', color: 'white', fontSize: '0.82rem', marginBottom: 7, boxSizing: 'border-box' }} />
+          <textarea value={newEntry.content} onChange={e => setNewEntry(n => ({ ...n, content: e.target.value }))} placeholder="Content" rows={3} style={{ width: '100%', borderRadius: 7, padding: '7px 11px', background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(167,139,250,0.2)', color: 'white', fontSize: '0.82rem', marginBottom: 8, resize: 'vertical', boxSizing: 'border-box' }} />
+          <div style={{ display: 'flex', gap: 7 }}>
+            <button onClick={saveNew} style={{ padding: '7px 14px', borderRadius: 7, background: 'rgba(167,139,250,0.2)', border: '1px solid rgba(167,139,250,0.5)', color: 'rgb(196,181,253)', fontWeight: 700, cursor: 'pointer', fontSize: '0.82rem' }}>Save</button>
+            <button onClick={() => setShowAdd(false)} style={{ padding: '7px 12px', borderRadius: 7, background: 'none', border: '1px solid rgba(255,255,255,0.1)', color: '#6b7280', cursor: 'pointer', fontSize: '0.82rem' }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {loading ? <div style={{ textAlign: 'center', padding: 40 }}><Brain style={{ width: 28, height: 28, color: 'rgb(167,139,250)', margin: '0 auto' }} /></div>
+      : displayed.length === 0 ? <p style={{ color: '#6b7280', fontSize: '0.85rem', textAlign: 'center', padding: 24 }}>No memory entries.</p>
+      : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          {displayed.map(entry => {
+            const cfg = MEMORY_TYPE_CONFIG[entry.memory_type] || MEMORY_TYPE_CONFIG.note;
+            const isOpen = expanded[entry.id];
+            return (
+              <div key={entry.id} style={{ borderRadius: 9, overflow: 'hidden', background: cfg.bg, border: `1.5px solid ${cfg.border}` }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '9px 13px', cursor: 'pointer' }} onClick={() => setExpanded(e => ({ ...e, [entry.id]: !isOpen }))}>
+                  <span style={{ fontSize: '0.95rem', flexShrink: 0 }}>{cfg.icon}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginBottom: 2 }}>
+                      <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '1px 6px', borderRadius: 8, background: `${cfg.color}20`, color: cfg.color }}>{cfg.label}</span>
+                      {entry.pinned && <span style={{ fontSize: '0.68rem', color: 'rgb(253,224,71)' }}>📌</span>}
+                      {entry.memory_type === 'core_rules' && <span style={{ fontSize: '0.65rem', color: 'rgb(252,165,165)', fontWeight: 700 }}>CORE</span>}
+                    </div>
+                    <p style={{ color: 'white', fontWeight: 600, fontSize: '0.85rem', margin: 0 }}>{entry.title}</p>
+                    <p style={{ color: '#6b7280', fontSize: '0.68rem', margin: '1px 0 0' }}>{entry.updated_at?.slice(0,16).replace('T',' ')} · {entry.access_count||0} reads</p>
+                  </div>
+                  {entry.memory_type !== 'core_rules' && (
+                    <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
+                      <button onClick={e => { e.stopPropagation(); togglePin(entry); }} style={{ padding: 4, borderRadius: 5, background: 'rgba(255,255,255,0.05)', border: 'none', cursor: 'pointer' }}>
+                        {entry.pinned ? <PinOff style={{ width: 12, height: 12, color: 'rgb(253,224,71)' }} /> : <Pin style={{ width: 12, height: 12, color: '#6b7280' }} />}
+                      </button>
+                      <button onClick={e => { e.stopPropagation(); deleteEntry(entry); }} style={{ padding: 4, borderRadius: 5, background: 'rgba(255,255,255,0.05)', border: 'none', cursor: 'pointer' }}>
+                        <Trash2 style={{ width: 12, height: 12, color: '#6b7280' }} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {isOpen && (
+                  <div style={{ padding: '7px 13px 12px', borderTop: `1px solid ${cfg.border}` }}>
+                    <pre style={{ color: '#d1d5db', fontSize: '0.75rem', whiteSpace: 'pre-wrap', lineHeight: 1.6, margin: 0, fontFamily: 'inherit' }}>{entry.content}</pre>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const STAGES = [
   { key: 'inspection',         label: '1. Poohbah Reads',    color: 'rgb(167,139,250)' },
@@ -242,6 +393,7 @@ export default function PoohbahWorkshop() {
   const [approval1Notes, setApproval1Notes] = useState('');
   const [approval2Notes, setApproval2Notes] = useState('');
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [activeTab, setActiveTab] = useState('sessions'); // 'sessions' | 'memory'
   const chatEndRef = useRef(null);
   const fileRef = useRef(null);
   const unsubRef = useRef(null);
@@ -520,7 +672,7 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
   return (
     <div className="min-h-screen p-4" style={{ background: 'rgb(10,14,39)' }}>
       {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'rgba(167,139,250,0.2)', border: '2px solid rgb(167,139,250)' }}>
             <FlaskConical className="w-5 h-5" style={{ color: 'rgb(167,139,250)' }} />
@@ -530,14 +682,33 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
             <p className="text-xs text-gray-400">Inspect → Propose → Approve → Sandbox → Review → Snapshot → Deploy</p>
           </div>
         </div>
-        <button
-          onClick={() => setShowNewForm(true)}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm"
-          style={{ background: 'rgba(167,139,250,0.2)', border: '1px solid rgba(167,139,250,0.4)', color: 'rgb(167,139,250)' }}
-        >
-          <Plus className="w-4 h-4" /> New Session
+        {activeTab === 'sessions' && (
+          <button onClick={() => setShowNewForm(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm"
+            style={{ background: 'rgba(167,139,250,0.2)', border: '1px solid rgba(167,139,250,0.4)', color: 'rgb(167,139,250)' }}>
+            <Plus className="w-4 h-4" /> New Session
+          </button>
+        )}
+      </div>
+
+      {/* Tab switcher */}
+      <div className="flex gap-0 mb-5 rounded-xl overflow-hidden" style={{ border: '1.5px solid rgba(167,139,250,0.3)' }}>
+        <button onClick={() => setActiveTab('sessions')}
+          className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-bold transition-all"
+          style={{ background: activeTab === 'sessions' ? 'rgba(167,139,250,0.2)' : 'transparent', color: activeTab === 'sessions' ? 'rgb(196,181,253)' : 'rgb(107,114,128)', borderRight: '1px solid rgba(167,139,250,0.2)' }}>
+          <FlaskConical className="w-4 h-4" /> Sessions
+        </button>
+        <button onClick={() => setActiveTab('memory')}
+          className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-bold transition-all"
+          style={{ background: activeTab === 'memory' ? 'rgba(167,139,250,0.2)' : 'transparent', color: activeTab === 'memory' ? 'rgb(196,181,253)' : 'rgb(107,114,128)' }}>
+          <Brain className="w-4 h-4" /> Memory
         </button>
       </div>
+
+      {/* Memory tab */}
+      {activeTab === 'memory' && <MemoryPanel />}
+
+      {/* Sessions tab */}
+      {activeTab === 'sessions' && (<>
 
       {/* Session Expired Banner */}
       {sessionExpired && (
@@ -833,6 +1004,7 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }
