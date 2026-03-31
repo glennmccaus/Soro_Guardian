@@ -1071,7 +1071,7 @@ async def generate_emergency_qr():
     contacts = await db["EmergencyContact"].find({}, {"_id": 0}).to_list(20)
     doctors = await db["Doctor"].find({}, {"_id": 0}).to_list(20)
     latest_vital = await db["VitalSign"].find_one({}, {"_id": 0}, sort=[("recorded_at", -1)])
-    baseline_vitals = await db["VitalSign"].find({}, {"_id": 0}).sort("recorded_at", -1).to_list(30)
+    baseline_vitals = await db["VitalSign"].find({}, {"_id": 0, "heart_rate": 1, "blood_pressure_systolic": 1, "blood_pressure_diastolic": 1, "oxygen_saturation": 1, "spo2": 1, "recorded_at": 1}).sort("recorded_at", -1).to_list(30)
 
     # Calculate personal baseline from last 30 readings
     hr_values = [v.get("heart_rate") for v in baseline_vitals if v.get("heart_rate")]
@@ -1868,7 +1868,7 @@ async def family_view(token: str):
             heart_rate = latest_vital.get("heart_rate") or latest_vital.get("pulse_rate")
 
         # Last 24 readings for trend
-        vitals_history = await db["VitalSign"].find({}, {"_id": 0}).sort("recorded_at", -1).to_list(24)
+        vitals_history = await db["VitalSign"].find({}, {"_id": 0, "heart_rate": 1, "blood_pressure_systolic": 1, "blood_pressure_diastolic": 1, "oxygen_saturation": 1, "spo2": 1, "recorded_at": 1}).sort("recorded_at", -1).to_list(24)
 
     # Fetch baseline (personal normal ranges)
     if link.get("share_baseline"):
