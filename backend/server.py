@@ -262,8 +262,103 @@ async def startup_event():
     logger.info("Poohbah memory initialised")
 
 # ─────────────────────────────────────────────────────────────────────────────
-# GENERIC ENTITY CRUD
+# FILE ACCESS — Poohbah can read any file in the codebase from inside Workshop
+# Security: only /app/ directory is accessible. No system files.
 # ─────────────────────────────────────────────────────────────────────────────
+import os as _os
+
+ALLOWED_ROOT = "/app"
+ALLOWED_EXTENSIONS = {
+    '.py', '.js', '.jsx', '.ts', '.tsx', '.json', '.css', '.html',
+    '.md', '.txt', '.env', '.yml', '.yaml', '.sh', '.toml', '.cfg', '.ini',
+    '.sql', '.graphql', '.proto'
+}
+SKIP_DIRS = {
+    'node_modules', '.git', '__pycache__', '.next', 'dist', 'build',
+    '.emergent', 'coverage', 'venv', '.venv', 'test_reports',
+}
+
+@api_router.get("/files/tree")
+async def get_file_tree(path: str = "/app", depth: int = 4):
+    """Return the file tree for Poohbah to browse. Restricted to /app/."""
+    # Resolve and validate path
+    real_path = _os.path.realpath(path)
+    if not real_path.startswith(ALLOWED_ROOT):
+        raise HTTPException(status_code=403, detail="Access outside /app is not permitted")
+
+    def build_tree(dir_path: str, current_depth: int) -> list:
+        if current_depth <= 0:
+            return []
+        items = []
+        try:
+            entries = sorted(_os.scandir(dir_path), key=lambda e: (not e.is_dir(), e.name.lower()))
+        except PermissionError:
+            return []
+
+        for entry in entries:
+            if entry.name.startswith('.') and entry.name not in {'.env'}:
+                continue
+            if entry.is_dir():
+                if entry.name in SKIP_DIRS:
+                    continue
+                children = build_tree(entry.path, current_depth - 1)
+                items.append({
+                    "name": entry.name,
+                    "path": entry.path,
+                    "type": "dir",
+                    "children": children,
+                })
+            else:
+                ext = _os.path.splitext(entry.name)[1].lower()
+                if ext in ALLOWED_EXTENSIONS or entry.name in {'.env', 'Makefile', 'Dockerfile'}:
+                    size = entry.stat().st_size
+                    items.append({
+                        "name": entry.name,
+                        "path": entry.path,
+                        "type": "file",
+                        "size": size,
+                        "ext": ext,
+                    })
+        return items
+
+    tree = build_tree(real_path, depth)
+    return {"path": real_path, "tree": tree}
+
+@api_router.get("/files/content")
+async def get_file_content(path: str):
+    """Return the content of a file for Poohbah to inspect."""
+    real_path = _os.path.realpath(path)
+    if not real_path.startswith(ALLOWED_ROOT):
+        raise HTTPException(status_code=403, detail="Access outside /app is not permitted")
+
+    if not _os.path.isfile(real_path):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    ext = _os.path.splitext(real_path)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS and _os.path.basename(real_path) not in {'.env', 'Makefile', 'Dockerfile'}:
+        raise HTTPException(status_code=403, detail="File type not permitted")
+
+    # Size limit — prevent sending massive files
+    size = _os.path.getsize(real_path)
+    if size > 500_000:  # 500KB limit per file
+        raise HTTPException(status_code=413, detail=f"File too large ({size} bytes). Upload in chunks via Workshop.")
+
+    try:
+        with open(real_path, 'r', encoding='utf-8', errors='replace') as f:
+            content = f.read()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return {
+        "path": real_path,
+        "name": _os.path.basename(real_path),
+        "content": content,
+        "size": size,
+        "lines": content.count('\n') + 1,
+        "ext": ext,
+    }
+
+
 @api_router.get("/entities/{collection}")
 async def list_entities(collection: str, request: Request):
     params = dict(request.query_params)

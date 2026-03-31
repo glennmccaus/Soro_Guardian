@@ -375,6 +375,157 @@ function SessionTimer({ onExpire }) {
   );
 }
 
+// ─── Drift Pause Switch ────────────────────────────────────────────────────────
+function DriftPauseSwitch() {
+  const [status, setStatus] = useState(null);
+  const [pausing, setPausing] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/api/agents/maintenance/status`);
+      const d = await res.json();
+      setStatus(d);
+    } catch (e) {}
+  }, []);
+
+  useEffect(() => { load(); const iv = setInterval(load, 10000); return () => clearInterval(iv); }, [load]);
+
+  // Countdown
+  useEffect(() => {
+    const poohbah = status?.poohbah;
+    if (!poohbah?.active || !poohbah?.expires_at) { setSecondsLeft(0); return; }
+    const calc = () => setSecondsLeft(Math.max(0, Math.floor((new Date(poohbah.expires_at) - Date.now()) / 1000)));
+    calc();
+    const iv = setInterval(calc, 1000);
+    return () => clearInterval(iv);
+  }, [status]);
+
+  const fmt = (s) => {
+    const m = Math.floor(s / 60); const sec = s % 60;
+    return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+  };
+
+  const poohbah = status?.poohbah;
+  const active = poohbah?.active;
+  const urgent = active && secondsLeft < 300;
+
+  const pause = async () => {
+    setPausing(true);
+    try {
+      await fetch(`${API}/api/agents/maintenance/enable`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent_name: 'poohbah', duration_minutes: 60, reason: 'Poohbah Workshop — deliberate changes in progress' })
+      });
+      await load();
+    } catch (e) {}
+    setPausing(false);
+  };
+
+  const keepalive = async () => {
+    if (!poohbah?.record_id) return;
+    await fetch(`${API}/api/agents/maintenance/keepalive/${poohbah.record_id}`, { method: 'POST' });
+    await load();
+  };
+
+  const reengage = async () => {
+    await fetch(`${API}/api/agents/maintenance/disable`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent_name: 'poohbah', reason: 'Admin manually re-engaged from Workshop' })
+    });
+    await load();
+  };
+
+  return (
+    <div style={{ borderRadius: 10, overflow: 'hidden', marginBottom: 14, border: active ? '2px solid rgba(251,191,36,0.5)' : '1px solid rgba(100,116,139,0.3)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: active ? 'rgba(251,191,36,0.08)' : 'rgba(15,23,42,0.6)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ width: 8, height: 8, borderRadius: '50%', background: active ? 'rgb(234,179,8)' : 'rgb(34,197,94)', boxShadow: `0 0 6px ${active ? 'rgba(234,179,8,0.7)' : 'rgba(34,197,94,0.5)'}` }} />
+          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: active ? 'rgb(253,224,71)' : 'rgb(134,239,172)' }}>
+            Drift Catcher: {active ? 'PAUSED' : 'ACTIVE — changes protected'}
+          </span>
+        </div>
+        {!active
+          ? <button onClick={pause} disabled={pausing} style={{ padding: '5px 12px', borderRadius: 7, background: 'rgba(251,191,36,0.15)', border: '1px solid rgba(251,191,36,0.4)', color: 'rgb(253,224,71)', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}>
+              {pausing ? 'Pausing...' : 'Pause for 60 min'}
+            </button>
+          : <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.82rem', color: urgent ? 'rgb(248,113,113)' : 'rgb(253,224,71)', animation: urgent ? 'pulse 1s infinite' : 'none' }}>
+                {fmt(secondsLeft)}
+              </span>
+              <button onClick={keepalive} style={{ padding: '4px 10px', borderRadius: 6, background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.4)', color: 'rgb(134,239,172)', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer' }}>
+                Still Working
+              </button>
+              <button onClick={reengage} style={{ padding: '4px 10px', borderRadius: 6, background: 'rgba(37,99,235,0.15)', border: '1px solid rgba(37,99,235,0.4)', color: 'rgb(147,197,253)', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer' }}>
+                Re-engage
+              </button>
+            </div>
+        }
+      </div>
+      {active && (
+        <div style={{ padding: '5px 14px', background: 'rgba(10,14,39,0.6)', fontSize: '0.68rem', color: 'rgb(107,114,128)' }}>
+          Dead man's switch active — drift protection auto re-engages when timer hits zero or you click Re-engage.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── File Browser ──────────────────────────────────────────────────────────────
+function FileBrowser({ onFileSelected }) {
+  const [tree, setTree] = useState([]);
+  const [expanded, setExpanded] = useState({ '/app/frontend/src': true, '/app/backend': true });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`${API}/api/files/tree?path=/app&depth=5`)
+      .then(r => r.json())
+      .then(d => { setTree(d.tree || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const EXT_COLOR = { '.py': '#3b82f6', '.js': '#f59e0b', '.jsx': '#06b6d4', '.ts': '#60a5fa', '.tsx': '#22d3ee', '.json': '#a78bfa', '.css': '#f472b6', '.md': '#6b7280', '.env': '#f87171' };
+
+  const renderTree = (items, depth = 0) => items.map(item => {
+    const isOpen = expanded[item.path];
+    const indent = depth * 12;
+    if (item.type === 'dir') return (
+      <div key={item.path}>
+        <button onClick={() => setExpanded(e => ({ ...e, [item.path]: !e[item.path] }))}
+          style={{ display: 'flex', alignItems: 'center', gap: 5, width: '100%', paddingLeft: indent + 4, paddingTop: 3, paddingBottom: 3, background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(156,163,175)', fontSize: '0.75rem', textAlign: 'left' }}>
+          <span style={{ fontSize: '0.65rem', color: 'rgb(107,114,128)' }}>{isOpen ? '▼' : '▶'}</span>
+          <span>📁 {item.name}</span>
+        </button>
+        {isOpen && item.children?.length > 0 && (
+          <div>{renderTree(item.children, depth + 1)}</div>
+        )}
+      </div>
+    );
+    const ext = item.ext || '';
+    const color = EXT_COLOR[ext] || 'rgb(156,163,175)';
+    return (
+      <button key={item.path}
+        onClick={() => onFileSelected(item)}
+        style={{ display: 'flex', alignItems: 'center', gap: 5, width: '100%', paddingLeft: indent + 14, paddingTop: 3, paddingBottom: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.73rem', textAlign: 'left', color, transition: 'background 0.1s' }}
+        onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+        onMouseLeave={e => e.currentTarget.style.background = 'none'}
+        title={item.path}
+      >
+        <span style={{ fontSize: '0.65rem', opacity: 0.6 }}>{ext}</span>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+        {item.size > 0 && <span style={{ marginLeft: 'auto', color: 'rgb(75,85,99)', fontSize: '0.65rem', flexShrink: 0, paddingRight: 4 }}>{item.size > 1024 ? `${Math.round(item.size/1024)}k` : `${item.size}b`}</span>}
+      </button>
+    );
+  });
+
+  return (
+    <div style={{ height: '100%', overflowY: 'auto', padding: '6px 0' }}>
+      {loading ? <p style={{ color: '#6b7280', fontSize: '0.75rem', padding: 12 }}>Loading files...</p>
+        : renderTree(tree)}
+    </div>
+  );
+}
+
 // ─── Main Workshop ─────────────────────────────────────────────────────────────
 export default function PoohbahWorkshop() {
   const [sessions, setSessions] = useState([]);
@@ -394,9 +545,35 @@ export default function PoohbahWorkshop() {
   const [approval2Notes, setApproval2Notes] = useState('');
   const [sessionExpired, setSessionExpired] = useState(false);
   const [activeTab, setActiveTab] = useState('sessions'); // 'sessions' | 'memory'
+  const [showFileBrowser, setShowFileBrowser] = useState(false);
   const chatEndRef = useRef(null);
   const fileRef = useRef(null);
   const unsubRef = useRef(null);
+
+  // ── File browser handler — sends file to Poohbah ────────────────────────────
+  const handleFileFromBrowser = useCallback(async (fileItem) => {
+    try {
+      const res = await fetch(`${API}/api/files/content?path=${encodeURIComponent(fileItem.path)}`);
+      if (!res.ok) { alert(`Cannot read file: ${fileItem.name}`); return; }
+      const data = await res.json();
+      setFileName(data.name);
+      setFileContent(data.content);
+
+      const prompt = data.content.length <= 12000
+        ? `Inspect this file fully.\n\nFile: ${data.path}\nSize: ${data.lines} lines, ${data.size} bytes\n\n\`\`\`\n${data.content}\n\`\`\`\n\nReport ALL errors, bugs, inefficiencies, and improvement opportunities. Number each finding. Do NOT fix anything yet.`
+        : `I have a large file for your inspection.\n\nFile: ${data.path}\nSize: ${data.lines} lines, ${data.size} bytes\n\nHere is the first 3000 characters:\n\`\`\`\n${data.content.slice(0, 3000)}\n\`\`\`\n\nThis file is too large to send at once. I will send it in sections. Please acknowledge and I will send Part 1.`;
+
+      await sendToPoohbah(prompt);
+
+      // Register in session files list
+      if (selected) {
+        const current = selected?.files_inspected || [];
+        if (!current.includes(data.name)) {
+          await updateSession({ files_inspected: [...current, data.name] });
+        }
+      }
+    } catch (e) { console.error(e); alert('Could not load file'); }
+  }, [selected]); // eslint-disable-line
 
   useEffect(() => { loadSessions(); }, []);
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chatHistory]);
@@ -710,6 +887,9 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
       {/* Sessions tab */}
       {activeTab === 'sessions' && (<>
 
+      {/* Drift pause switch — always visible when in sessions */}
+      <DriftPauseSwitch />
+
       {/* Session Expired Banner */}
       {sessionExpired && (
         <div className="mb-4 p-4 rounded-xl flex items-center justify-between" style={{ background: 'rgba(220,38,38,0.15)', border: '2px solid rgba(220,38,38,0.5)' }}>
@@ -745,10 +925,29 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
         </div>
       )}
 
-      <div className="grid gap-4" style={{ gridTemplateColumns: 'minmax(260px,1fr) 2fr' }}>
+      <div className="grid gap-4" style={{ gridTemplateColumns: showFileBrowser ? 'minmax(200px,1fr) minmax(200px,1fr) 2fr' : 'minmax(260px,1fr) 2fr' }}>
+        {/* FILE BROWSER — slides in when toggled */}
+        {showFileBrowser && (
+          <div style={{ background: 'rgba(10,14,39,0.9)', border: '1px solid rgba(167,139,250,0.2)', borderRadius: 12, overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 200px)' }}>
+            <div style={{ padding: '8px 12px', borderBottom: '1px solid rgba(167,139,250,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+              <span style={{ color: 'rgb(196,181,253)', fontSize: '0.75rem', fontWeight: 700 }}>📁 File Browser</span>
+              <button onClick={() => setShowFileBrowser(false)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.8rem' }}>✕</button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              <FileBrowser onFileSelected={handleFileFromBrowser} />
+            </div>
+          </div>
+        )}
+
         {/* LEFT: Session List */}
         <div className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
-          <p className="text-xs text-gray-500 uppercase tracking-wide mb-3">Sessions</p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <p className="text-xs text-gray-500 uppercase tracking-wide">Sessions</p>
+            <button onClick={() => setShowFileBrowser(s => !s)}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 7, background: showFileBrowser ? 'rgba(167,139,250,0.2)' : 'rgba(255,255,255,0.04)', border: `1px solid ${showFileBrowser ? 'rgba(167,139,250,0.5)' : 'rgba(255,255,255,0.08)'}`, color: showFileBrowser ? 'rgb(196,181,253)' : '#6b7280', fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer' }}>
+              📁 Files
+            </button>
+          </div>
           {sessions.length === 0 ? (
             <div className="text-center py-8 text-gray-500 text-sm">No sessions yet.<br />Create one to start.</div>
           ) : (
