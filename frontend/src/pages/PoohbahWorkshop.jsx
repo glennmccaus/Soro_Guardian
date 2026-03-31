@@ -672,7 +672,15 @@ export default function PoohbahWorkshop() {
     if (unsubRef.current) { unsubRef.current(); }
     const unsub = base44.agents.subscribeToConversation(conv.id, (data) => {
       if (data?.messages) {
-        setChatHistory(data.messages.map(m => ({ role: m.role, content: m.content, ts: m.created_date })));
+        // Filter out system/nano messages — they must not trigger scroll or count as "new"
+        const visible = data.messages.filter(
+          m => m.role !== 'system' && !m.from_nano && !m.is_revert && !m.is_emergency_reset
+        );
+        setChatHistory(prev => {
+          // Only update if the visible message count actually changed
+          if (visible.length === prev.length) return prev;
+          return visible.map(m => ({ role: m.role, content: m.content, ts: m.created_date }));
+        });
         setPoohbahLoading(false);
       }
     });
@@ -1154,23 +1162,19 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
 
             {/* CHAT WITH POOHBAH */}
             <Section title="💬 Chat with Poohbah" color="rgb(167,139,250)">
-              {/* Chat container — scrolls internally, never hijacks the page */}
+              {/* Chat container — scrolls internally only */}
               <div
                 ref={chatBoxRef}
-                className="space-y-3 mb-3"
                 onScroll={e => {
                   const box = e.currentTarget;
                   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-                  // Reset the flag as soon as they scroll back to the bottom
                   userScrolled.current = !atBottom;
                 }}
                 style={{
                   height: '520px',
                   overflowY: 'auto',
                   overflowX: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  padding: '4px 0',
+                  padding: '4px 2px 4px 0',
                 }}
               >
                 {chatHistory.length === 0 && (
@@ -1180,10 +1184,9 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
                   </div>
                 )}
                 {chatHistory.map((m, i) => {
-                  // Skip system/nano messages in the display
                   if (m.role === 'system' || m.from_nano) return null;
                   return (
-                    <div key={i} className={`flex gap-2 group flex-shrink-0 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div key={i} style={{ marginBottom: 12 }} className={`flex gap-2 group ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                       {m.role === 'assistant' && (
                         <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-sm" style={{ background: 'rgba(167,139,250,0.2)' }}>🧪</div>
                       )}
@@ -1206,15 +1209,15 @@ Admin is reverting this deployment. Roll back ALL changes made in this session i
                   );
                 })}
                 {poohbahLoading && (
-                  <div className="flex gap-2 justify-start flex-shrink-0">
+                  <div style={{ marginBottom: 12 }} className="flex gap-2 justify-start">
                     <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-sm" style={{ background: 'rgba(167,139,250,0.2)' }}>🧪</div>
                     <div className="rounded-2xl p-3" style={{ background: 'rgba(167,139,250,0.08)' }}>
                       <Loader2 className="w-4 h-4 animate-spin text-purple-400" />
                     </div>
                   </div>
                 )}
-                {/* Spacer at bottom — no ref, no scrollIntoView */}
-                <div style={{ flexShrink: 0, height: 4 }} />
+                {/* bottom padding */}
+                <div style={{ height: 8 }} />
               </div>
 
               {/* Chat Input */}
